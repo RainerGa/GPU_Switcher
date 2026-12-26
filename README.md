@@ -17,12 +17,13 @@ I built GPU Switcher so I could dedicate my most powerful GPU to local AI worklo
 
 ## Test status
 
-The application was successfully tested and works correctly. As of December 2026 these checks completed successfully:
+December 2026 checks
 
 - `cargo test --locked` — all 13 unit tests pass.
 - `cargo build --release --locked` — the release build compiles without errors.
 - CLI smoke test — `--help` and `status` run as documented.
 - Hardware test on the reference system (NVIDIA RTX 4060 and NVIDIA GTX 650 Ti, KDE Plasma 6 on Wayland) — GPU detection, default selection and switching work correctly.
+- Audio switching tested in both directions with a simulated `pactl`, including delayed audio startup. The hardware test above covers GPU switching.
 
 ## Installation
 
@@ -78,6 +79,12 @@ The last command installs the executable at `~/.local/bin/gpu-switcher` and repl
 If **Next login** is unset, run `setup` first. If you have already done so, check whether the default card or the boot GPU has a device node and a connected output.
 
 If the KWin setting is missing, `switch` cannot determine which card to select. Specify the target card directly with `use <PCI address>`. Matching paths confirm the setting passed to KWin. Check actual GPU usage [after signing in](#3-after-signing-in).
+
+### Check audio output
+
+Automatic selection requires `pactl` and a PulseAudio-compatible service such as PipeWire with pipewire-pulse. After confirmation, `auto`, `switch` and `use` set the target GPU's output as the default. At Plasma login, GPU Switcher checks the selection again and waits up to 30 seconds for the output if needed. After an update, the first confirmed switch upgrades the existing startup script. You can also update it immediately with `setup`.
+
+After login, compare **Default audio output** in `gpu-switcher status` with `pactl list short sinks`. For example, GPU `0000:04:00.0` matches `alsa_output.pci-0000_04_00.1.hdmi-stereo`. The GPU and its audio device share the same PCI address except for the function number. If the output is missing, check the HDMI or DisplayPort profile in Plasma's audio settings. The GPU switch proceeds even if audio selection fails.
 
 ## Set the default GPU
 

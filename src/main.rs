@@ -112,6 +112,10 @@ fn main() {
             Some(pci) => state::setup(&t, pci, dry_run),
             None => Err(t.err_setup.into()),
         },
+        "login-audio" => match subargs.first() {
+            Some(node) => ops::login_audio(&t, &style, node),
+            None => Err(t.err_node.into()),
+        },
         "login-device" => {
             let cards = detect::detect_cards();
             match subargs.first().and_then(|pci| state::login_device(&cards, pci)) {

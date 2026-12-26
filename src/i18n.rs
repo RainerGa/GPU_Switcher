@@ -171,6 +171,9 @@ pub struct T {
     pub help_dry: &'static str,
     pub help_help: &'static str,
     pub help_example: &'static str,
+    pub audio_switched: &'static str,
+    pub audio_switch_failed: &'static str,
+    pub audio_default: &'static str,
 }
 
 impl T {
@@ -298,6 +301,9 @@ impl T {
                 help_dry: "Testmodus: zeigt den geplanten Ablauf, ändert nichts",
                 help_help: "Diese Hilfe anzeigen",
                 help_example: "Beispiel: gpu-switcher auto --dry-run   (zeigt nur an, was passieren würde)",
+                audio_switched: "Soundausgabe auf die Zielgrafikkarte umgeschaltet.",
+                audio_switch_failed: "Soundausgabe konnte nicht umgeschaltet werden: {}",
+                audio_default: "Standard-Audioausgabe",
             },
             Lang::En => T {
                 app_name: "gpu-switcher",
@@ -421,6 +427,9 @@ impl T {
                 help_dry: "Test mode: show the planned steps, change nothing",
                 help_help: "Show this help",
                 help_example: "Example: gpu-switcher auto --dry-run   (only shows what would happen)",
+                audio_switched: "Audio output switched to the target graphics card.",
+                audio_switch_failed: "Failed to switch audio output: {}",
+                audio_default: "Default audio output",
             },
         }
     }

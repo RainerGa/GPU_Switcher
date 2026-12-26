@@ -118,6 +118,32 @@ fn display_node<'a>(t: &T, card: &'a detect::Card) -> Result<&'a str, String> {
         .ok_or_else(|| t.err_node.to_owned())
 }
 
+pub fn login_audio(t: &T, style: &Style, node: &str) -> Result<(), String> {
+    let card = find_card(t, node)?;
+    // Plasma can source the environment hook before PipeWire exposes the HDMI sink.
+    for attempt in 0..30 {
+        match switch_audio_output(t, style, &card.pci_addr) {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt == 29 => return Err(tf!(t.audio_switch_failed, error)),
+            Err(_) => std::thread::sleep(std::time::Duration::from_secs(1)),
+        }
+    }
+    unreachable!()
+}
+
+fn switch_audio_output(t: &T, style: &Style, target_pci: &str) -> Result<(), String> {
+    let sink = detect::find_audio_sink_for_card(target_pci)
+        .ok_or_else(|| format!("{target_pci} (pactl)"))?;
+    if !sink.is_default {
+        run_cmd(t, "pactl", &["set-default-sink".into(), sink.name.clone()])?;
+        if !detect::default_audio_sink().is_some_and(|current| current.name == sink.name) {
+            return Err(sink.name);
+        }
+    }
+    println!("{}", style.green(&t.audio_switched));
+    Ok(())
+}
+
 fn do_switch(
     t: &T,
     style: &Style,
@@ -174,6 +200,9 @@ fn do_switch(
             .map_err(|e| format!("{} {e}", t.auto_config_error))?;
     }
     state::write_active(&card.pci_addr).map_err(|e| tf!(t.err_save_selection, e))?;
+    if let Err(e) = switch_audio_output(t, style, &card.pci_addr) {
+        println!("{}", style.yellow(&tf!(t.audio_switch_failed, e)));
+    }
     if let Err(e) = terminate_session(t) {
         println!("{}", style.yellow(&tf!(t.terminate_failed, e)));
         return Err(t.saved_manual.into());
@@ -260,6 +289,9 @@ fn show_status(t: &T, style: &Style, next_steps: bool) -> Result<(), String> {
         (None, None) => {
             println!("  {}", t.sel_none);
         }
+    }
+    if let Some(sink) = detect::default_audio_sink() {
+        println!("  {}: {}", t.audio_default, sink.name);
     }
     println!();
 

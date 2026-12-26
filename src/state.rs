@@ -100,6 +100,11 @@ fn write_atomic(path: PathBuf, data: &str) -> io::Result<()> {
 }
 
 pub fn write_active(pci: &str) -> io::Result<()> {
+    let default = configured_default().ok_or(io::ErrorKind::InvalidData)?;
+    let hook = hook_path()?;
+    if fs::read_to_string(&hook)? == legacy_script(&default) {
+        write_atomic(hook, &script(&default))?;
+    }
     write_atomic(state_path()?, &format!("{} {pci}\n", boot_id()?))
 }
 
@@ -116,6 +121,13 @@ pub fn login_device(cards: &[Card], default: &str) -> Option<String> {
 }
 
 fn script(default: &str) -> String {
+    legacy_script(default).replace("else\n", concat!(
+        "    \"$HOME/.local/bin/gpu-switcher\" login-audio \"$gpu_switcher_node\" ",
+        "</dev/null >/dev/null 2>&1 &\nelse\n"
+    ))
+}
+
+fn legacy_script(default: &str) -> String {
     format!(r#"# GPU Switcher
 if gpu_switcher_node=$("$HOME/.local/bin/gpu-switcher" login-device {default}); then
     export KWIN_DRM_DEVICES="$gpu_switcher_node"
@@ -129,7 +141,7 @@ unset gpu_switcher_node
 pub fn configured_default() -> Option<String> {
     let content = fs::read_to_string(hook_path().ok()?).ok()?;
     let pci = content.split_once(" login-device ")?.1.split_once(')')?.0;
-    (valid_pci(pci) && script(pci) == content).then(|| pci.to_owned())
+    (valid_pci(pci) && (script(pci) == content || legacy_script(pci) == content)).then(|| pci.to_owned())
 }
 
 pub fn setup(t: &T, pci: &str, dry_run: bool) -> Result<(), String> {

@@ -17,12 +17,13 @@ Ich habe GPU Switcher entwickelt, um die stärkste Grafikkarte meines Rechners b
 
 ## Teststand
 
-Die Anwendung wurde erfolgreich getestet und funktioniert korrekt. Stand Dezember 2026 sind diese Prüfungen erfolgreich abgeschlossen:
+Prüfungen im Dezember 2026
 
-- `cargo test --locked` — alle 13 Unit-Tests bestehen.
+- `cargo test --locked` — alle 15 Unit-Tests bestehen.
 - `cargo build --release --locked` — der Release-Build kompiliert ohne Fehler.
 - CLI-Smoketest — `--help` und `status` laufen wie dokumentiert.
 - Hardwaretest auf dem Referenzsystem (NVIDIA RTX 4060 und NVIDIA GTX 650 Ti, KDE Plasma 6 unter Wayland) — GPU-Erkennung, Standardauswahl und Wechsel funktionieren korrekt.
+- Soundumschaltung mit simuliertem `pactl` in beide Richtungen getestet, auch bei verzögertem Audiostart. Der Hardwaretest oben betrifft den GPU-Wechsel.
 
 ## Installation
 
@@ -78,6 +79,12 @@ Der Installationsbefehl legt das Programm unter `~/.local/bin/gpu-switcher` ab u
 Fehlt die Angabe unter **Nächste Anmeldung**, führe zuerst `setup` aus. Hast du die Standardgrafikkarte bereits eingerichtet, prüfe, ob sie oder die Boot-GPU einen Geräteknoten und einen verbundenen Ausgang hat.
 
 Fehlt die KWin-Angabe, kann `switch` die andere Grafikkarte nicht eindeutig bestimmen. Verwende dann `use` mit der PCI-Adresse deiner Zielgrafikkarte. Ein übereinstimmender Pfad bestätigt die Vorgabe für KWin. Die tatsächliche Nutzung prüfst du [nach der Anmeldung](#3-nach-der-anmeldung).
+
+### Soundausgabe prüfen
+
+Für die automatische Auswahl brauchst du `pactl` und einen PulseAudio-kompatiblen Audiodienst wie PipeWire mit pipewire-pulse. Bei `auto`, `switch` und `use` setzt GPU Switcher nach der Bestätigung den Standardausgang der Zielkarte. Bei der Plasma-Anmeldung prüft er die Auswahl erneut und wartet bei Bedarf bis zu 30 Sekunden auf den Audioausgang. Nach einem Update aktualisiert der erste bestätigte Wechsel das bestehende Startskript. Mit `setup` kannst du es auch direkt aktualisieren.
+
+Vergleiche nach der Anmeldung **Standard-Audioausgabe** in `gpu-switcher status` mit `pactl list short sinks`. Für die GPU `0000:04:00.0` passt beispielsweise `alsa_output.pci-0000_04_00.1.hdmi-stereo`. Die GPU und ihr Audiogerät teilen sich die PCI-Adresse bis auf die Funktionsnummer. Fehlt der Ausgang, prüfe in den Plasma-Audioeinstellungen das HDMI- oder DisplayPort-Profil. Der GPU-Wechsel läuft auch bei einem Audiofehler weiter.
 
 ## Standardgrafikkarte einrichten
 

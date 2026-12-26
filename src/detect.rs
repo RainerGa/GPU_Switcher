@@ -47,6 +47,13 @@ pub struct PciDisplay {
     pub boot_vga: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct AudioSink {
+    pub name: String,
+    pub pci_addr: Option<String>,
+    pub is_default: bool,
+}
+
 pub fn vendor_name(v: &str) -> &'static str {
     match v {
         "0x10de" => "NVIDIA",
@@ -127,7 +134,42 @@ fn read_trim(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gpu_label, gpu_model_name_from};
+    use super::{extract_pci_from_sink_name, gpu_label, gpu_model_name_from};
+
+    #[test]
+    fn matches_gpu_to_its_hdmi_output_in_both_directions() {
+        let sinks = ["0000_09_00.1", "0000_04_00.1", "0000_0b_00.4"].map(|slot| {
+            let name = format!("alsa_output.pci-{slot}.hdmi-stereo");
+            super::AudioSink {
+                pci_addr: extract_pci_from_sink_name(&name),
+                name,
+                is_default: slot == "0000_09_00.1",
+            }
+        });
+        for (index, pci) in ["0000:09:00.0", "0000:04:00.0"].iter().enumerate() {
+            let selected = super::select_audio_sink(pci, sinks.to_vec()).unwrap();
+            assert_eq!(selected.name, sinks[index].name);
+        }
+        assert!(super::select_audio_sink("0000:06:00.0", sinks.to_vec()).is_none());
+    }
+
+    #[test]
+    fn extracts_pci_from_sink_name() {
+        assert_eq!(
+            extract_pci_from_sink_name("alsa_output.pci-0000_09_00.1.hdmi-stereo"),
+            Some("0000:09:00".to_string())
+        );
+        assert_eq!(
+            extract_pci_from_sink_name("alsa_output.pci-0000_04_00.0.hdmi-stereo-extra1"),
+            Some("0000:04:00".to_string())
+        );
+        assert_eq!(
+            extract_pci_from_sink_name("alsa_output.pci-0000_06_00.1.hdmi-stereo"),
+            Some("0000:06:00".to_string())
+        );
+        assert_eq!(extract_pci_from_sink_name("alsa_output.analog-stereo"), None);
+        assert_eq!(extract_pci_from_sink_name(""), None);
+    }
 
     #[test]
     fn extracts_readable_gpu_model() {
@@ -290,6 +332,89 @@ pub fn nvidia_module_loaded() -> bool {
         }
     }
     false
+}
+
+fn extract_pci_from_sink_name(name: &str) -> Option<String> {
+    let marker = "pci-";
+    let start = name.find(marker)? + marker.len();
+    let rest = &name[start..];
+    let end = rest.find('.')?;
+    let addr = &rest[..end];
+    // "0000_09_00.1" → "0000:09:00.1"
+    let normalized = addr.replace('_', ":");
+    // Only the domain:bus:device part (without the function suffix after the dot)
+    let parts: Vec<&str> = normalized.split(':').collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    Some(format!("{}:{}:{}", parts[0], parts[1], parts[2]))
+}
+
+pub fn audio_sinks() -> Vec<AudioSink> {
+    let output = match std::process::Command::new("pactl")
+        .args(["list", "short", "sinks"])
+        .output()
+    {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let default_sink = default_audio_sink();
+    let mut sinks = Vec::new();
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.splitn(5, '\t');
+        let _index = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("").to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let pci_addr = extract_pci_from_sink_name(&name);
+        let is_default = default_sink.as_ref().is_some_and(|sink| sink.name == name);
+        sinks.push(AudioSink {
+            name,
+            pci_addr,
+            is_default,
+        });
+    }
+    sinks
+}
+
+pub fn default_audio_sink() -> Option<AudioSink> {
+    let output = std::process::Command::new("pactl")
+        .args(["get-default-sink"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let pci_addr = extract_pci_from_sink_name(&name);
+    Some(AudioSink {
+        name,
+        pci_addr,
+        is_default: true,
+    })
+}
+
+pub fn find_audio_sink_for_card(pci: &str) -> Option<AudioSink> {
+    select_audio_sink(pci, audio_sinks())
+}
+
+fn select_audio_sink(pci: &str, sinks: Vec<AudioSink>) -> Option<AudioSink> {
+    let (device, _) = pci.split_once('.')?;
+    sinks.into_iter()
+        .filter(|sink| sink.pci_addr.as_deref() == Some(device))
+        .max_by_key(|sink| sink.is_default)
 }
 
 pub fn kwin_drm_devices() -> Option<String> {
