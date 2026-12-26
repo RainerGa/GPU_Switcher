@@ -13,13 +13,21 @@ Ich habe GPU Switcher entwickelt, um die stärkste Karte meines Rechners bei Bed
 [Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardkarte einrichten](#standardkarte-einrichten) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
 
 > [!IMPORTANT]
-> Diese Anleitung beschreibt den aktuellen Quellstand. Im veröffentlichten [Release 0.1.0](https://github.com/RainerGa/GPU_Switcher/releases/tag/v0.1.0) überspringt `--yes` die gesamte Wechselabfrage. Für die unten beschriebene abschließende Sicherheitsabfrage und die konkreten Folgebefehle brauchst du einen Build aus dem aktuellen Quellcode.
+> Falls du Version 0.1.0 vor der Aktualisierung heruntergeladen hast, prüfe die Ausgabe von `~/.local/bin/gpu-switcher --help`. Die erste Fassung überspringt mit `--yes` auch die Sicherheitsabfrage. In der aktualisierten Fassung bleibt die letzte Bestätigung Pflicht.
 
 ## Installation
 
 Du brauchst Linux mit KDE Plasma 6 unter Wayland und systemd-logind. Führe die Befehle als normaler Benutzer in einem Terminal deiner Plasma-Sitzung aus. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
 
-Zum Kompilieren benötigst du eine aktuelle stabile Rust-Toolchain mit Cargo. Im Projektverzeichnis, in dem `Cargo.toml` liegt, führst du diese Befehle aus.
+Lade für Linux auf x86-64 das [Archiv](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/gpu-switcher-0.1.0-linux-x86_64.tar.gz) und die [Prüfsumme](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/SHA256SUMS) in dasselbe Verzeichnis. Öffne dort ein Terminal. Die folgenden Befehle installieren das Programm nur bei erfolgreicher Prüfung.
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf gpu-switcher-0.1.0-linux-x86_64.tar.gz &&
+  install -Dm755 gpu-switcher-0.1.0/gpu-switcher ~/.local/bin/gpu-switcher
+```
+
+Wenn du das Programm selbst kompilieren möchtest, benötigst du eine aktuelle stabile Rust-Toolchain mit Cargo. Im Projektverzeichnis, in dem `Cargo.toml` liegt, führst du diese Befehle aus.
 
 ```sh
 cargo test --locked
@@ -104,7 +112,7 @@ Führe den Befehl erst aus, wenn du den Wechsel wirklich durchführen möchtest.
 
 Das Programm fragt zuerst, ob du die GPU wechseln möchtest. Anschließend fragt es, ob du alles gespeichert, die Kabelverbindung geprüft und den richtigen Monitoreingang ermittelt hast. Bestätige erst dann mit `j` oder `ja`.
 
-`--yes` oder `-y` überspringt im aktuellen Quellstand nur die erste Frage. Die letzte Bestätigung erfordert ein interaktives Terminal. Bei Nein, leerer Eingabe oder fehlendem Terminal bricht das Programm vor dem Speichern der Auswahl ab.
+`--yes` oder `-y` überspringt in der aktualisierten Version 0.1.0 nur die erste Frage. Die letzte Bestätigung erfordert ein interaktives Terminal. Bei Nein, leerer Eingabe oder fehlendem Terminal bricht das Programm vor dem Speichern der Auswahl ab.
 
 Nach der Bestätigung speichert GPU Switcher die PCI-Adresse für diesen Systemstart und ruft `loginctl terminate-session` für die aktuelle Sitzung auf. Wähle bei Bedarf den passenden Monitoreingang und melde dich erneut an.
 

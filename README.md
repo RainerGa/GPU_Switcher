@@ -13,13 +13,21 @@ I built GPU Switcher so I could dedicate my most powerful GPU to local AI worklo
 [Installation](#installation) · [Check status](#check-status) · [Set the default GPU](#set-the-default-gpu) · [Switch GPUs](#switch-gpus) · [Load a driver](#load-a-driver) · [Recovery](#recovery)
 
 > [!IMPORTANT]
-> This guide covers the current source code. In [release 0.1.0](https://github.com/RainerGa/GPU_Switcher/releases/tag/v0.1.0), `--yes` skips all switch confirmations. Build from the current source to get the final safety prompt and the suggested follow-up commands described below.
+> If you downloaded version 0.1.0 before the update, check the output of `~/.local/bin/gpu-switcher --help`. The original build skips the safety prompt when you use `--yes`. The updated build always requires final confirmation.
 
 ## Installation
 
 You need Linux with KDE Plasma 6 on Wayland and systemd-logind. Run the commands as your regular user in a terminal inside your Plasma session. Switching requires a numeric `XDG_SESSION_ID`.
 
-To build the program, install a recent stable Rust toolchain with Cargo. Run these commands from the project directory containing `Cargo.toml`.
+For Linux on x86-64, download the [archive](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/gpu-switcher-0.1.0-linux-x86_64.tar.gz) and [checksum file](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/SHA256SUMS) into the same directory. Open a terminal there. The commands below install the program only if the checksum matches.
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf gpu-switcher-0.1.0-linux-x86_64.tar.gz &&
+  install -Dm755 gpu-switcher-0.1.0/gpu-switcher ~/.local/bin/gpu-switcher
+```
+
+To build from source, install a recent stable Rust toolchain with Cargo. Run these commands from the project directory containing `Cargo.toml`.
 
 ```sh
 cargo test --locked
@@ -104,7 +112,7 @@ Run this command when you are ready to end the session.
 
 GPU Switcher first asks whether you want to switch GPUs. It then asks whether you have saved your work, checked the cable and identified the correct monitor input. Once you have done all three, confirm with `y` or `yes`.
 
-In the current source, `--yes` or `-y` skips only the first question. The final confirmation requires an interactive terminal. A negative answer, an empty reply or a missing terminal cancels the switch before GPU Switcher saves your selection.
+In the updated 0.1.0 release, `--yes` or `-y` skips only the first question. The final confirmation requires an interactive terminal. A negative answer, an empty reply or a missing terminal cancels the switch before GPU Switcher saves your selection.
 
 After confirmation, GPU Switcher saves the PCI address for the current boot and calls `loginctl terminate-session` for your session. Select the appropriate monitor input if necessary and sign in again.
 
