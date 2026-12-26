@@ -6,11 +6,11 @@
 
 [English](README.md) · **Deutsch**
 
-GPU Switcher legt fest, welche Grafikkarte **KDE Plasma 6 unter Wayland** bei der nächsten Anmeldung verwenden soll. Für den Wechsel meldest du dich neu an. Nach einem Neustart des Rechners nutzt Plasma wieder die mit `setup` eingerichtete Standardkarte, sofern sie verfügbar ist.
+GPU Switcher legt fest, welche Grafikkarte **KDE Plasma 6 unter Wayland** bei der nächsten Anmeldung verwenden soll. Für den Wechsel meldest du dich neu an. Nach einem Neustart des Rechners nutzt Plasma wieder die mit `setup` eingerichtete Standardgrafikkarte, sofern sie verfügbar ist.
 
-Ich habe GPU Switcher entwickelt, um die stärkste Karte meines Rechners bei Bedarf exklusiv für lokale KI-Berechnungen zu nutzen. Während ein großes Sprachmodell (LLM) auf dieser Karte läuft, kann die zweite Karte den Desktop übernehmen. So bleibt auf der stärkeren GPU mehr Speicher für Modellgewichte und Kontext. Welche Karte das Modell nutzt, stellst du in der KI-Anwendung ein.
+Ich habe GPU Switcher entwickelt, um die stärkste Grafikkarte meines Rechners bei Bedarf exklusiv für lokale KI-Berechnungen zu nutzen. Während ein großes Sprachmodell (LLM) auf dieser Grafikkarte läuft, kann die zweite Grafikkarte den Desktop übernehmen. So bleibt auf der stärkeren GPU mehr Speicher für Modellgewichte und Kontext. Welche Grafikkarte das Modell nutzt, stellst du in der KI-Anwendung ein.
 
-[Teststand](#teststand) · [Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardkarte einrichten](#standardkarte-einrichten) · [Geführter Wechsel](#geführter-wechsel) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
+[Teststand](#teststand) · [Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardgrafikkarte einrichten](#standardgrafikkarte-einrichten) · [Geführter Wechsel](#geführter-wechsel) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
 
 > [!IMPORTANT]
 > Falls du Version 0.1.0 vor der Aktualisierung heruntergeladen hast, prüfe die Ausgabe von `~/.local/bin/gpu-switcher --help`. Die erste Fassung überspringt mit `--yes` auch die Sicherheitsabfrage. In der aktualisierten Fassung bleibt die letzte Bestätigung Pflicht.
@@ -55,15 +55,15 @@ Der Installationsbefehl legt das Programm unter `~/.local/bin/gpu-switcher` ab u
 ~/.local/bin/gpu-switcher status
 ```
 
-`status` liest die Konfiguration, die erkannten Grafikkarten und die verfügbaren Anschlüsse aus. Am Ende stehen passende Folgebefehle mit den Geräteadressen deines Rechners. Prüfe zuerst, welche Karte als Ziel infrage kommt. Ersetze in allen folgenden Beispielen die PCI-Adressen durch die Adressen deines Rechners.
+`status` liest die Konfiguration, die erkannten Grafikkarten und die verfügbaren Anschlüsse aus. Am Ende stehen passende Folgebefehle mit den Geräteadressen deines Rechners. Prüfe zuerst, welche Grafikkarte als Ziel infrage kommt. Ersetze in allen folgenden Beispielen die PCI-Adressen durch die Adressen deines Rechners.
 
 | Anzeige | Bedeutung und nächster Schritt |
 | --- | --- |
 | `card0 [0000:09:00.0]` | `card0` ist der aktuelle Gerätename. Die Nummer kann sich nach einem Neustart ändern. Verwende für `setup` die PCI-Adresse in eckigen Klammern. |
-| `Knoten: /dev/dri/card0` und `Bildschirm: ja` | Linux stellt einen DRM-Geräteknoten bereit und erkennt mindestens einen verbundenen Ausgang. Diese Karte kommt für den Wechsel infrage. |
+| `Knoten: /dev/dri/card0` und `Bildschirm: ja` | Linux stellt einen DRM-Geräteknoten bereit und erkennt mindestens einen verbundenen Ausgang. Diese Grafikkarte kommt für den Wechsel infrage. |
 | `Bildschirm: nein` | Prüfe Kabel, Adapter und Monitor. Rufe danach erneut `status` auf. |
 | `Grafikkarten ohne gebundenen Treiber` | Linux erkennt das PCI-Gerät. Lies vor einer Aktivierung den Abschnitt [Treiber laden](#treiber-laden). |
-| `Zuerst setup <PCI-Adresse> ausführen` | Richte zunächst die Standardkarte ein. |
+| `Zuerst setup <PCI-Adresse> ausführen` | Richte zunächst die Standardgrafikkarte ein. |
 
 **Beispiel mit RTX 4060 und GTX 650 Ti.** Die RTX 4060 an `0000:09:00.0` hat den Geräteknoten `/dev/dri/card0` und einen verbundenen Ausgang `DP-2`. Die GTX 650 Ti an `0000:04:00.0` steht unter den Geräten ohne gebundenen Treiber. In diesem Zustand kannst du die RTX als Standard einrichten. Für den Wechsel zur GTX fehlen noch Treiber, Geräteknoten und ein erkannter Monitoranschluss.
 
@@ -71,17 +71,17 @@ Der Installationsbefehl legt das Programm unter `~/.local/bin/gpu-switcher` ab u
 
 | Zeile in der Ausgabe | Was sie aussagt |
 | --- | --- |
-| `Standard-GPU beim Start` | Die mit `setup` hinterlegte PCI-Adresse für dein Benutzerkonto. `Boot-Grafik=ja` zeigt dagegen die vom System als Boot-GPU markierte Karte. |
+| `Standard-GPU beim Start` | Die mit `setup` hinterlegte PCI-Adresse für dein Benutzerkonto. `Boot-Grafik=ja` zeigt dagegen die vom System als Boot-GPU markierte Grafikkarte. |
 | `Nächste Anmeldung` | Der DRM-Pfad, den das Programm anhand der aktuellen Hardware für die nächste Plasma-Sitzung ermittelt. Eine gültige temporäre Auswahl hat Vorrang. |
 | `KDE (läuft)` | Der Wert von `KWIN_DRM_DEVICES` aus der Umgebung von `kwin_wayland` für die aktuelle Sitzung, sofern er eindeutig lesbar ist. |
 
-Fehlt die Angabe unter **Nächste Anmeldung**, führe zuerst `setup` aus. Hast du die Standardkarte bereits eingerichtet, prüfe, ob sie oder die Boot-GPU einen Geräteknoten und einen verbundenen Ausgang hat.
+Fehlt die Angabe unter **Nächste Anmeldung**, führe zuerst `setup` aus. Hast du die Standardgrafikkarte bereits eingerichtet, prüfe, ob sie oder die Boot-GPU einen Geräteknoten und einen verbundenen Ausgang hat.
 
-Fehlt die KWin-Angabe, kann `switch` die andere Karte nicht eindeutig bestimmen. Verwende dann `use` mit der PCI-Adresse deiner Zielkarte. Ein übereinstimmender Pfad bestätigt die Vorgabe für KWin. Die tatsächliche Nutzung prüfst du [nach der Anmeldung](#3-nach-der-anmeldung).
+Fehlt die KWin-Angabe, kann `switch` die andere Grafikkarte nicht eindeutig bestimmen. Verwende dann `use` mit der PCI-Adresse deiner Zielgrafikkarte. Ein übereinstimmender Pfad bestätigt die Vorgabe für KWin. Die tatsächliche Nutzung prüfst du [nach der Anmeldung](#3-nach-der-anmeldung).
 
-## Standardkarte einrichten
+## Standardgrafikkarte einrichten
 
-Wähle die GPU, die Plasma nach einem Neustart des Rechners verwenden soll. Die Karte muss in `status` einen verbundenen Ausgang haben.
+Wähle die GPU, die Plasma nach einem Neustart des Rechners verwenden soll. Die Grafikkarte muss in `status` einen verbundenen Ausgang haben.
 
 1. Prüfe die Auswahl und den Speicherort des Startskripts.
 
@@ -101,19 +101,19 @@ Das Skript liegt standardmäßig unter `~/.config/plasma-workspace/env/gpu-switc
 
 ## Geführter Wechsel
 
-Mit `auto` prüfst du den Status, aktivierst bei Bedarf die Zielkarte und wechselst in einem Aufruf. Richte zuerst die Standardkarte mit `setup` ein. Für `auto` benötigst du den aktuellen Quellstand. Prüfe mit `--help`, ob deine Version den Befehl kennt.
+Mit `auto` prüfst du den Status, aktivierst bei Bedarf die Zielgrafikkarte und wechselst in einem Aufruf. Richte zuerst die Standardgrafikkarte mit `setup` ein. Für `auto` benötigst du den aktuellen Quellstand. Prüfe mit `--help`, ob deine Version den Befehl kennt.
 
-Teste den Ablauf zuerst mit der PCI-Adresse der Zielkarte.
+Teste den Ablauf zuerst mit der PCI-Adresse der Zielgrafikkarte.
 
 ```sh
 ~/.local/bin/gpu-switcher auto 0000:04:00.0 --dry-run
 ```
 
-Ist die Zielkarte noch ohne Treiber, zeigt die Vorschau das geplante Modul. Erst nach dem Laden lassen sich der Geräteknoten und der Monitoranschluss prüfen. Bei Problemen mit der grafischen Anmeldung beachte vor dem Wechsel den Abschnitt zum [Anmeldebildschirm](#anmeldebildschirm-auf-eine-gpu-beschränken).
+Ist die Zielgrafikkarte noch ohne Treiber, zeigt die Vorschau das geplante Modul. Erst nach dem Laden lassen sich der Geräteknoten und der Monitoranschluss prüfen. Bei Problemen mit der grafischen Anmeldung beachte vor dem Wechsel den Abschnitt zum [Anmeldebildschirm](#anmeldebildschirm-auf-eine-gpu-beschränken).
 
 Zum Wechsel führst du denselben Befehl ohne `--dry-run` aus. Ein bereits gebundener Treiber wird weiterverwendet. Nach einer Aktivierung wartet das Programm bis zu drei Sekunden auf Geräteknoten und Monitor. Fehlt einer davon, bleibt die Sitzung offen. Ein bereits geladener Treiber kann auch nach einem Abbruch aktiv bleiben.
 
-Nach deiner letzten Bestätigung speichert GPU Switcher beide PCI-Adressen unter `~/.config/gpu-switcher/pair` bzw. in `$XDG_CONFIG_HOME/gpu-switcher/pair`. Die GPU-Auswahl für den Desktop gilt bis zum Neustart. Das Kartenpaar bleibt gespeichert.
+Nach deiner letzten Bestätigung speichert GPU Switcher beide PCI-Adressen unter `~/.config/gpu-switcher/pair` bzw. in `$XDG_CONFIG_HOME/gpu-switcher/pair`. Die GPU-Auswahl für den Desktop gilt bis zum Neustart. Das Grafikkartenpaar bleibt gespeichert.
 
 **Beim nächsten Mal genügt ein Aufruf ohne Parameter.**
 
@@ -121,13 +121,13 @@ Nach deiner letzten Bestätigung speichert GPU Switcher beide PCI-Adressen unter
 ~/.local/bin/gpu-switcher
 ```
 
-Mit `j` startest du den geführten Wechsel. Mit `n` oder der Eingabetaste öffnest du die Hilfe. Ohne eingerichtete Standardkarte oder ohne interaktives Terminal erscheint direkt die Hilfe.
+Mit `j` startest du den geführten Wechsel. Mit `n` oder der Eingabetaste öffnest du die Hilfe. Ohne eingerichtete Standardgrafikkarte oder ohne interaktives Terminal erscheint direkt die Hilfe.
 
-Bei genau zwei erkannten PCI-Grafikkarten funktioniert der Aufruf bereits nach `setup`. Bei mehr Karten legst du das Paar zuerst mit `auto <PCI-Adresse>` fest. `auto` wählt jeweils die andere Karte des Paars. Ist die aktuelle Karte unklar, wählst du das Ziel mit `1` oder `2`. Die Sicherheitsabfrage vor dem Abmelden bleibt auch bei `--yes` Pflicht.
+Bei genau zwei erkannten PCI-Grafikkarten funktioniert der Aufruf bereits nach `setup`. Bei mehr Grafikkarten legst du das Paar zuerst mit `auto <PCI-Adresse>` fest. `auto` wählt jeweils die andere Grafikkarte des Paars. Ist die aktuelle Grafikkarte unklar, wählst du das Ziel mit `1` oder `2`. Die Sicherheitsabfrage vor dem Abmelden bleibt auch bei `--yes` Pflicht.
 
 ## Anmeldebildschirm auf eine GPU beschränken
 
-Der Plasma-Anmeldebildschirm startet eine eigene KWin-Instanz, bevor deine persönliche GPU-Auswahl greift. Bei zwei angeschlossenen Karten kann deshalb das Anmeldefenster auf einem anderen Ausgang erscheinen als der Desktop. Beim Test mit RTX 4060 und GTX 650 Ti war die grafische Anmeldung im automatischen Betrieb unbedienbar.
+Der Plasma-Anmeldebildschirm startet eine eigene KWin-Instanz, bevor deine persönliche GPU-Auswahl greift. Bei zwei angeschlossenen Grafikkarten kann deshalb das Anmeldefenster auf einem anderen Ausgang erscheinen als der Desktop. Beim Test mit RTX 4060 und GTX 650 Ti war die grafische Anmeldung im automatischen Betrieb unbedienbar.
 
 Der experimentelle Befehl `plasma-login` ist im aktuellen Quellcode enthalten. Prüfe mit `--help`, ob deine Version ihn anbietet. Er setzt Plasma Login mit dem Dienst `plasma-login-kwin_wayland.service` und ein `systemctl` mit Unterstützung für `edit --stdin --drop-in` voraus. Um die Anmeldung auf der vertrauten RTX zu belassen, prüfe zuerst die Vorschau mit ihrer PCI-Adresse.
 
@@ -142,11 +142,11 @@ Wenn du danach die GTX mit `use` für deinen Desktop wählst, lasse den Monitor 
 ## GPU wechseln
 
 > [!WARNING]
-> **Speichere deine Arbeit vor dem Wechsel.** Nach der letzten Bestätigung fordert GPU Switcher das Ende deiner Sitzung an. Prüfe, an welchem Eingang des Monitors das Kabel der Zielkarte steckt und wie du diesen Eingang über **Source** oder **Input** auswählst.
+> **Speichere deine Arbeit vor dem Wechsel.** Nach der letzten Bestätigung fordert GPU Switcher das Ende deiner Sitzung an. Prüfe, an welchem Eingang des Monitors das Kabel der Zielgrafikkarte steckt und wie du diesen Eingang über **Source** oder **Input** auswählst.
 
-### 1. Zielkarte prüfen
+### 1. Zielgrafikkarte prüfen
 
-Nimm die PCI-Adresse der Zielkarte aus `status`. Im Beispiel ist die GTX 650 Ti erst dann als Ziel geeignet, wenn Linux ihren Geräteknoten und einen verbundenen Ausgang anzeigt.
+Nimm die PCI-Adresse der Zielgrafikkarte aus `status`. Im Beispiel ist die GTX 650 Ti erst dann als Ziel geeignet, wenn Linux ihren Geräteknoten und einen verbundenen Ausgang anzeigt.
 
 ```sh
 ~/.local/bin/gpu-switcher use 0000:04:00.0 --dry-run
@@ -174,13 +174,13 @@ Nach der Bestätigung speichert GPU Switcher die PCI-Adresse für diesen Systems
 ~/.local/bin/gpu-switcher status
 ```
 
-Vergleiche **Nächste Anmeldung** und **KDE (läuft)** mit dem Geräteknoten der Zielkarte. Prüfe, ob der Desktop über den erwarteten Anschluss sichtbar ist. Bei unterstützten NVIDIA-Karten zeigt `nvidia-smi` die Speicherbelegung und die erfassten GPU-Prozesse.
+Vergleiche **Nächste Anmeldung** und **KDE (läuft)** mit dem Geräteknoten der Zielgrafikkarte. Prüfe, ob der Desktop über den erwarteten Anschluss sichtbar ist. Bei unterstützten NVIDIA-Grafikkarten zeigt `nvidia-smi` die Speicherbelegung und die erfassten GPU-Prozesse.
 
-Wähle für dein LLM die stärkere Karte in der KI-Anwendung aus. GPU Switcher reserviert keinen VRAM und sperrt andere Prozesse nicht aus. Auch Treiber können Speicher belegen. Der Hardwaretest für den Wechsel in beide Richtungen mit anschließender VRAM-Messung ist erfolgreich abgeschlossen.
+Wähle für dein LLM die stärkere Grafikkarte in der KI-Anwendung aus. GPU Switcher reserviert keinen VRAM und sperrt andere Prozesse nicht aus. Auch Treiber können Speicher belegen. Der Hardwaretest für den Wechsel in beide Richtungen mit anschließender VRAM-Messung ist erfolgreich abgeschlossen.
 
-### Zurück zur Standardkarte
+### Zurück zur Standardgrafikkarte
 
-Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der Standardkarte. Prüfe den Ablauf zuerst mit `--dry-run`. Alternativ startest du den Rechner neu. Eine erneute Anmeldung ohne Rechnerneustart behält die temporäre Auswahl bei.
+Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der Standardgrafikkarte. Prüfe den Ablauf zuerst mit `--dry-run`. Alternativ startest du den Rechner neu. Eine erneute Anmeldung ohne Rechnerneustart behält die temporäre Auswahl bei.
 
 ## Befehle und Trockenlauf
 
@@ -188,19 +188,19 @@ Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der S
 
 | Befehl | Wirkung | Vorschau mit `--dry-run` |
 | --- | --- | --- |
-| `auto [PCI-Adresse]` | Zeigt den Status, aktiviert bei Bedarf die Zielkarte und wechselt nach Bestätigung. | Zeigt den Wechselplan oder die nötige Treiberaktivierung. |
+| `auto [PCI-Adresse]` | Zeigt den Status, aktiviert bei Bedarf die Zielgrafikkarte und wechselt nach Bestätigung. | Zeigt den Wechselplan oder die nötige Treiberaktivierung. |
 | `status` | Zeigt Geräte, Auswahl und Folgebefehle. | Bereits ein reiner Lesevorgang. |
-| `setup <PCI-Adresse>` | Richtet die Standardkarte für Plasma ein. | Zeigt Karte und Pfad des Startskripts. |
-| `use <Karte>` | Wählt eine bestimmte GPU und beendet nach Bestätigung die Sitzung. | Zeigt Ziel, erkannte Ausgänge, DRM-Pfad und geplantes Sitzungsende. |
-| `switch` | Wählt die andere Karte, wenn genau zwei Karten verbundene Ausgänge haben und die KWin-Vorgabe eindeutig zu einer davon passt. | Ermittelt die andere Karte und zeigt denselben Wechselplan wie `use`. |
-| `enable [PCI-Adresse]` | Versucht, eine Karte ohne gebundenen Treiber zu aktivieren. | Zeigt das vorgesehene Treibermodul und die mögliche PCI-Bindung. |
+| `setup <PCI-Adresse>` | Richtet die Standardgrafikkarte für Plasma ein. | Zeigt Grafikkarte und Pfad des Startskripts. |
+| `use <Grafikkarte>` | Wählt eine bestimmte GPU und beendet nach Bestätigung die Sitzung. | Zeigt Ziel, erkannte Ausgänge, DRM-Pfad und geplantes Sitzungsende. |
+| `switch` | Wählt die andere Grafikkarte, wenn genau zwei Grafikkarten verbundene Ausgänge haben und die KWin-Vorgabe eindeutig zu einer davon passt. | Ermittelt die andere Grafikkarte und zeigt denselben Wechselplan wie `use`. |
+| `enable [PCI-Adresse]` | Versucht, eine Grafikkarte ohne gebundenen Treiber zu aktivieren. | Zeigt das vorgesehene Treibermodul und die mögliche PCI-Bindung. |
 | `--help` oder `-h` | Zeigt die Befehlsübersicht. | Keine weitere Aktion. |
 
-`use` akzeptiert auch den aktuellen Kartennamen (`card1`), den DRM-Geräteknoten (`/dev/dri/card1`) oder den von `status` angezeigten Pfad unter `/dev/dri/by-path/`. Für wiederholte Aufrufe empfiehlt sich die PCI-Adresse.
+`use` akzeptiert auch den aktuellen Grafikkartennamen (`card1`), den DRM-Geräteknoten (`/dev/dri/card1`) oder den von `status` angezeigten Pfad unter `/dev/dri/by-path/`. Für wiederholte Aufrufe empfiehlt sich die PCI-Adresse.
 
 ## Treiber laden
 
-`enable` ist nur für PCI-Grafikkarten ohne gebundenen Treiber vorgesehen. Starte den Befehl ohne `sudo`. GPU Switcher verwendet Polkit mit `pkexec`, um `/usr/sbin/modprobe` mit Administratorrechten auszuführen. Muss das Programm die Karte anschließend noch an den Treiber binden, kann eine zweite Abfrage erscheinen. Ohne PCI-Adresse funktioniert die automatische Auswahl nur bei genau einer ungebundenen Karte.
+`enable` ist nur für PCI-Grafikkarten ohne gebundenen Treiber vorgesehen. Starte den Befehl ohne `sudo`. GPU Switcher verwendet Polkit mit `pkexec`, um `/usr/sbin/modprobe` mit Administratorrechten auszuführen. Muss das Programm die Grafikkarte anschließend noch an den Treiber binden, kann eine zweite Abfrage erscheinen. Ohne PCI-Adresse funktioniert die automatische Auswahl nur bei genau einer ungebundenen Grafikkarte.
 
 > [!WARNING]
 > **Bei einer RTX 4060 mit geladenem NVIDIA-Kernelmodul und einer ungebundenen GTX 650 Ti ist besondere Vorsicht nötig.** GPU Switcher schlägt für die GTX `nouveau` vor. Beide Treiber gleichzeitig zu laden kann das System destabilisieren. Prüfe die Treiberkombination vor der Aktivierung. Wenn du ihre Verträglichkeit nicht einschätzen kannst, bleibe beim Trockenlauf.
@@ -216,7 +216,7 @@ Wenn du die Kompatibilität geprüft hast, kannst du den Befehl ohne `--dry-run`
 ## Wiederherstellung
 
 - **Die Sitzung läuft weiter.** Wenn `loginctl` scheitert, kann die Auswahl bereits gespeichert sein. Prüfe `status` und melde dich bei Bedarf manuell ab und wieder an.
-- **Der Bildschirm bleibt dunkel.** Prüfe zuerst den Monitoreingang. Nach einem Rechnerneustart verfällt die temporäre Auswahl. Wähle dann den Eingang der Standardkarte.
+- **Der Bildschirm bleibt dunkel.** Prüfe zuerst den Monitoreingang. Nach einem Rechnerneustart verfällt die temporäre Auswahl. Wähle dann den Eingang der Standardgrafikkarte.
 - **Die grafische Anmeldung scheitert weiterhin.** Wechsle auf eine Textkonsole, beispielsweise mit `Strg+Alt+F3`, und melde dich als derselbe Benutzer an. Verschiebe das Startskript aus dem Plasma-Verzeichnis. Das folgende Kommando fragt vor dem Überschreiben einer vorhandenen Sicherung nach.
 
   ```sh
@@ -226,11 +226,11 @@ Wenn du die Kompatibilität geprüft hast, kannst du den Befehl ohne `--dry-run`
 
   Melde dich anschließend erneut grafisch an. Falls eine frühere Version `KWIN_DRM_DEVICES` in `/etc/environment` eingetragen hat, prüfe diese systemweite Einstellung separat.
 
-## Wie Plasma die Karte auswählt
+## Wie Plasma die Grafikkarte auswählt
 
 Das Startskript ermittelt bei jeder Anmeldung den aktuellen DRM-Pfad und setzt `KWIN_DRM_DEVICES` für KWin. Die temporäre Auswahl steht zusammen mit der Linux-Boot-ID in `~/.local/state/gpu-switcher/selection`. Ein Neustart erzeugt eine neue Boot-ID.
 
-Das Programm prüft zuerst die Auswahl für die aktuelle Boot-ID, dann die Standardkarte und zuletzt die als Boot-GPU markierte Karte. Es benötigt jeweils einen erkannten Geräteknoten und einen verbundenen Ausgang. Findet es keine passende Karte, entfernt das Skript die Vorgabe aus seiner Umgebung. Welche Karte das Bild beim Hochfahren ausgibt, bestimmen Firmware und Bootloader.
+Das Programm prüft zuerst die Auswahl für die aktuelle Boot-ID, dann die Standardgrafikkarte und zuletzt die als Boot-GPU markierte Grafikkarte. Es benötigt jeweils einen erkannten Geräteknoten und einen verbundenen Ausgang. Findet es keine passende Grafikkarte, entfernt das Skript die Vorgabe aus seiner Umgebung. Welche Grafikkarte das Bild beim Hochfahren ausgibt, bestimmen Firmware und Bootloader.
 
 ## Lizenz
 
