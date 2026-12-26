@@ -1,4 +1,4 @@
-# GPU Switcher
+# GPU Switcher für Linux – Grafikkarte wechseln unter KDE Plasma 6 mit Wayland
 
 [![Linux-Build](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
@@ -6,7 +6,7 @@
 
 [English](README.md) · **Deutsch**
 
-**GPU Switcher schafft mehr freien Grafikspeicher (VRAM) für lokale LLMs und andere KI-Anwendungen.** Dazu verlagert das Programm den KDE-Plasma-6-Desktop unter Linux mit Wayland auf eine zweite Grafikkarte.
+Wechsle unter Linux zwischen zwei Grafikkarten, um VRAM für lokale Sprachmodelle freizugeben. GPU Switcher verlagert den KDE-Plasma-Desktop bei der Anmeldung, schaltet die bisherigen Bildausgänge ab und wählt den passenden HDMI- oder DisplayPort-Ton.
 
 Ich habe GPU Switcher entwickelt, damit auf meiner stärksten Grafikkarte mehr Speicher für die Modellgewichte und den Kontext eines großen Sprachmodells (LLM) bleibt. Welche GPU das Modell nutzt, stellst du in der KI-Anwendung ein.
 
@@ -21,15 +21,16 @@ Der Desktop wechselt die Grafikkarte bei der nächsten Anmeldung. GPU Switcher w
 
 Prüfungen im Dezember 2026
 
-- `cargo test --locked` — alle 15 Unit-Tests bestehen.
+- `cargo test --locked` — alle 23 Unit-Tests bestehen.
 - `cargo build --release --locked` — der Release-Build kompiliert ohne Fehler.
 - CLI-Smoketest — `--help` und `status` laufen wie dokumentiert.
 - Hardwaretest auf dem Referenzsystem (NVIDIA RTX 4060 und NVIDIA GTX 650 Ti, KDE Plasma 6 unter Wayland) — GPU-Erkennung, Standardauswahl und Wechsel funktionieren korrekt.
 - Soundumschaltung mit simuliertem `pactl` in beide Richtungen getestet, auch bei verzögertem Audiostart. Der Hardwaretest oben betrifft den GPU-Wechsel.
+- Abschaltung der GTX 650 Ti mit `outputs` in einer laufenden RTX-Sitzung geprüft. HDMI meldete `connected`, `disabled` und `Off`. Ein OpenGL-Rechentest auf der GTX lieferte 64 von 64 korrekten Werten. Der automatische Aufruf bei Neuanmeldung und die Abschaltung der RTX beim Rückwechsel sind noch nicht auf Hardware geprüft.
 
 ## Installation
 
-Du brauchst Linux mit KDE Plasma 6 unter Wayland und systemd-logind. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
+Du brauchst Linux mit KDE Plasma 6 unter Wayland, systemd-logind und `libdrm.so.2`. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
 
 > [!IMPORTANT]
 > **Führe alle Befehle als normaler Benutzer ohne `sudo` in deiner Plasma-Sitzung aus.** Das gilt auch für die Installation und für `enable`. `auto`, `enable` und der optionale Befehl `plasma-login` fordern bei Bedarf über `pkexec` Administratorrechte an. Mit `--dry-run` entfällt diese Abfrage.
@@ -76,11 +77,31 @@ Der Installationsbefehl legt das Programm unter `~/.local/bin/gpu-switcher` ab u
 | --- | --- |
 | `Standard-GPU beim Start` | Die mit `setup` hinterlegte PCI-Adresse für dein Benutzerkonto. `Boot-Grafik=ja` zeigt dagegen die vom System als Boot-GPU markierte Grafikkarte. |
 | `Nächste Anmeldung` | Der DRM-Pfad, den das Programm anhand der aktuellen Hardware für die nächste Plasma-Sitzung ermittelt. Eine gültige temporäre Auswahl hat Vorrang. |
-| `KDE (läuft)` | Der Wert von `KWIN_DRM_DEVICES` aus der Umgebung von `kwin_wayland` für die aktuelle Sitzung, sofern er eindeutig lesbar ist. |
+| `KDE (läuft)` | Der Wert von `KWIN_DRM_DEVICES` aus der Umgebung von `kwin_wayland` für die aktuelle Sitzung, sofern er eindeutig lesbar ist. Andernfalls prüft das Programm den geerbten Wert anhand der aktiven Ausgänge von Plasma und Linux. |
 
 Fehlt die Angabe unter **Nächste Anmeldung**, führe zuerst `setup` aus. Hast du die Standardgrafikkarte bereits eingerichtet, prüfe, ob sie oder die Boot-GPU einen Geräteknoten und einen verbundenen Ausgang hat.
 
 Fehlt die KWin-Angabe, kann `switch` die andere Grafikkarte nicht eindeutig bestimmen. Verwende dann `use` mit der PCI-Adresse deiner Zielgrafikkarte. Ein übereinstimmender Pfad bestätigt die Vorgabe für KWin. Die tatsächliche Nutzung prüfst du [nach der Anmeldung](#3-nach-der-anmeldung).
+
+### Bildausgabe der bisherigen Karte abschalten
+
+Diese Funktion ist im aktuellen Quellstand enthalten. Prüfe, ob `gpu-switcher --help` den Befehl `outputs` aufführt. Fehlt er, installiere den lokalen Build wie oben beschrieben. Für die Abschaltung brauchst du `kscreen-doctor`, `jq`, `timeout`, die systemd-Benutzersitzung mit `systemd-run` und `systemd-notify` sowie Zugriff auf den DRM-Knoten der bisherigen GPU.
+
+Bei `auto`, `switch` und `use` merkt sich das Programm die PCI-Adressen der Zielkarte und der bisherigen Karte für den laufenden Systemstart. Nach der Anmeldung prüft es, ob alle aktiven Plasma-Ausgänge eindeutig zur Zielkarte gehören. Nur dann schaltet es die aktiven Ausgänge der bisherigen Karte ab. Bei unklarer Zuordnung, fehlenden Werkzeugen oder belegter DRM-Steuerung unterbleibt die Abschaltung. Die Anmeldung und die Audioauswahl laufen unabhängig davon.
+
+Die Abschaltung funktioniert nach demselben Prinzip in beiden Richtungen. Entscheidend sind die PCI-Adressen und die aktiven DRM-Ausgänge. Der Hersteller und das Modell spielen bei der Zuordnung keine Rolle. Auch bei mehr als zwei Karten betrifft die Abschaltung nur die bisherige Desktop-GPU. Der Treiber muss die Steuerung der Bildausgabe über Linux DRM/KMS unterstützen. Die Zuordnung wurde mit simulierten AMD-, Intel- und NVIDIA-Karten sowie identischen Modellen getestet.
+
+Wenn der alte Monitoreingang noch ein gestörtes Bild anzeigt, kannst du die Abschaltung in der laufenden Sitzung nachholen. Prüfe vor dem zweiten Befehl die angezeigte PCI-Adresse und die Ausgänge. Bei einer älteren Auswahl ohne gespeicherte Quellkarte muss die Zielkarte zum gespeicherten GPU-Paar gehören.
+
+```sh
+gpu-switcher outputs --dry-run
+gpu-switcher outputs
+gpu-switcher status
+```
+
+`Bildschirm: ja` und `Ausgabe aktiviert: nein` bedeuten, dass der Monitor angeschlossen bleibt und die Ausgabe aus ist. Der Treiber bleibt geladen. Der temporäre Benutzerdienst `gpu-switcher-outputs.service` hält die Geräteverbindung ohne DRM-Steuerrecht bis zum Sitzungsende offen. So kann beim Schließen der letzten Verbindung die Konsolenausgabe nicht sofort zurückkehren. Beim Rückwechsel richtet KWin die Ausgabe der gewählten Karte neu ein. Die Monitoreingänge wählst du wie bisher.
+
+Bei Problemen prüfe `journalctl --user -u gpu-switcher-outputs.service -b`. Mit `systemctl --user stop gpu-switcher-outputs.service` gibst du die Verbindung vorzeitig frei. Ob die Konsole dann ein Bild ausgibt, hängt vom Treiber ab.
 
 ### Soundausgabe prüfen
 
@@ -199,6 +220,7 @@ Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der S
 | --- | --- | --- |
 | `auto [PCI-Adresse]` | Zeigt den Status, aktiviert bei Bedarf die Zielgrafikkarte und wechselt nach Bestätigung. | Zeigt den Wechselplan oder die nötige Treiberaktivierung. |
 | `status` | Zeigt Geräte, Auswahl und Folgebefehle. | Bereits ein reiner Lesevorgang. |
+| `outputs` | Schaltet die Ausgänge der bisherigen GPU ohne Abmeldung ab. | Prüft die Zuordnung und zeigt die betroffenen Ausgänge. |
 | `setup <PCI-Adresse>` | Richtet die Standardgrafikkarte für Plasma ein. | Zeigt Grafikkarte und Pfad des Startskripts. |
 | `use <Grafikkarte>` | Wählt eine bestimmte GPU und beendet nach Bestätigung die Sitzung. | Zeigt Ziel, erkannte Ausgänge, DRM-Pfad und geplantes Sitzungsende. |
 | `switch` | Wählt die andere Grafikkarte, wenn genau zwei Grafikkarten verbundene Ausgänge haben und die KWin-Vorgabe eindeutig zu einer davon passt. | Ermittelt die andere Grafikkarte und zeigt denselben Wechselplan wie `use`. |

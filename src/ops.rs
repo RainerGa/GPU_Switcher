@@ -152,7 +152,7 @@ fn do_switch(
     yes: bool,
     pair: Option<(&str, &str)>,
 ) -> Result<(), String> {
-    let active = detect::kwin_drm_devices();
+    let active = crate::outputs::desktop_node();
     let current = match active {
         Some(a) => detect::detect_cards()
             .iter()
@@ -173,6 +173,12 @@ fn do_switch(
     }
     ui::panel(t, style, current.as_ref(), card);
     print_steps(t, style, value);
+    let previous = current.as_ref().filter(|old| old.pci_addr != card.pci_addr);
+    if let Some(old) = previous {
+        println!("  3. {} [{}]", t.step_outputs, old.pci_addr);
+    } else {
+        println!("  3. {}", t.outputs_skip);
+    }
     print_after(t, style, current.as_ref(), card, login.as_deref());
 
     if dry_run {
@@ -199,7 +205,8 @@ fn do_switch(
         state::save_pair(default, partner)
             .map_err(|e| format!("{} {e}", t.auto_config_error))?;
     }
-    state::write_active(&card.pci_addr).map_err(|e| tf!(t.err_save_selection, e))?;
+    state::write_active(&card.pci_addr, previous.map(|old| old.pci_addr.as_str()))
+        .map_err(|e| tf!(t.err_save_selection, e))?;
     if let Err(e) = switch_audio_output(t, style, &card.pci_addr) {
         println!("{}", style.yellow(&tf!(t.audio_switch_failed, e)));
     }
@@ -246,7 +253,7 @@ fn show_status(t: &T, style: &Style, next_steps: bool) -> Result<(), String> {
     let pci = detect::detect_pci_displays();
     let default = state::configured_default();
     let active_state = default.as_deref().and_then(|pci| state::login_device(&cards, pci));
-    let kwin_env = detect::kwin_drm_devices();
+    let kwin_env = crate::outputs::desktop_node();
 
     println!("{}", style.bold(&t.status_title));
     println!("=======================");
@@ -322,6 +329,14 @@ fn show_status(t: &T, style: &Style, next_steps: bool) -> Result<(), String> {
                 t.monitor_connected,
                 card.connected_outputs().join(", ")
             );
+            for output in card.connectors.iter().filter(|c| c.status == "connected") {
+                let enabled = match output.enabled {
+                    Some(true) => t.lbl_yes,
+                    Some(false) => t.lbl_no,
+                    None => "?",
+                };
+                println!("      {} — {}: {enabled}", output.name, t.output_enabled);
+            }
         } else {
             println!("    {}", t.monitor_none);
             for c in &card.connectors {
@@ -651,7 +666,7 @@ pub fn auto(
         },
     };
     let cards = detect::detect_cards();
-    let active = detect::kwin_drm_devices();
+    let active = crate::outputs::desktop_node();
     let current = match active {
         Some(path) => cards.iter().find(|c| c.matches_path(&path)),
         // Before the second driver loads, only one GPU may have a DRM node.
@@ -698,7 +713,7 @@ pub fn switch(t: &T, style: &Style, yes: bool, dry_run: bool) -> Result<(), Stri
         return Err(tf!(t.switch_need_two, count));
     }
 
-    let active = detect::kwin_drm_devices();
+    let active = crate::outputs::desktop_node();
     let target = pick_target(t, &display_capable, active.as_deref())?;
 
     do_switch(t, style, target, dry_run, yes, None)
@@ -834,6 +849,7 @@ pub(crate) mod tests {
             connectors: vec![detect::Connector {
                 name: "DP-1".into(),
                 status: "connected".into(),
+                enabled: Some(true),
             }],
         }
     }

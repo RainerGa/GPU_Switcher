@@ -13,6 +13,8 @@
 !/src/i18n.rs
 !/src/main.rs
 !/src/ops.rs
+!/src/outputs.rs
+!/src/drm.rs
 !/src/state.rs
 !/src/ui.rs
 

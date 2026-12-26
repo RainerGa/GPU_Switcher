@@ -11,6 +11,8 @@ macro_rules! tf {
 }
 
 mod detect;
+mod drm;
+mod outputs;
 mod i18n;
 mod ops;
 mod state;
@@ -32,6 +34,7 @@ fn print_help(t: &T) {
         ("auto [pci-busid]", t.help_auto),
         ("setup <pci-busid>", t.help_setup),
         ("status", t.help_status),
+        ("outputs", t.help_outputs),
         ("enable [pci-busid]", t.help_enable),
         ("plasma-login <card>", t.help_login),
         ("switch [--yes]", t.help_switch),
@@ -101,7 +104,7 @@ fn main() {
         }
     };
 
-    if subargs.len() > 1 || (!subargs.is_empty() && matches!(subcmd, "status" | "switch")) {
+    if subargs.len() > 1 || (!subargs.is_empty() && matches!(subcmd, "status" | "switch" | "outputs" | "hold-outputs")) {
         print_help(&t);
         exit(2);
     }
@@ -112,6 +115,13 @@ fn main() {
             Some(pci) => state::setup(&t, pci, dry_run),
             None => Err(t.err_setup.into()),
         },
+        "outputs" => outputs::start(&t, dry_run, None),
+        "login-outputs" => match subargs.first() {
+            Some(node) => outputs::start(&t, dry_run, Some(node)),
+            None => Err(t.err_node.into()),
+        },
+        "hold-outputs" => outputs::hold(&t, dry_run),
+        "login-audio" if dry_run => Ok(()),
         "login-audio" => match subargs.first() {
             Some(node) => ops::login_audio(&t, &style, node),
             None => Err(t.err_node.into()),

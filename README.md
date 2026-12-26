@@ -1,4 +1,4 @@
-# GPU Switcher
+# GPU Switcher for Linux – switch GPUs on KDE Plasma 6 Wayland
 
 [![Linux build](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
@@ -6,7 +6,7 @@
 
 **English** · [Deutsch](README.de.md)
 
-**GPU Switcher frees up VRAM for local LLMs and other AI workloads** by moving the KDE Plasma 6 desktop to a second GPU on Linux with Wayland.
+Switch between two graphics cards on Linux to free VRAM for local LLMs. GPU Switcher moves the KDE Plasma desktop at login, turns off the previous GPU’s display outputs and selects HDMI or DisplayPort audio.
 
 I built GPU Switcher so my most powerful graphics card could hold more model weights and context for a large language model (LLM). You choose the GPU for the model in your AI application.
 
@@ -21,15 +21,16 @@ The desktop switches GPUs when you sign in again. GPU Switcher also selects the 
 
 December 2026 checks
 
-- `cargo test --locked` — all 13 unit tests pass.
+- `cargo test --locked` — all 23 unit tests pass.
 - `cargo build --release --locked` — the release build compiles without errors.
 - CLI smoke test — `--help` and `status` run as documented.
 - Hardware test on the reference system (NVIDIA RTX 4060 and NVIDIA GTX 650 Ti, KDE Plasma 6 on Wayland) — GPU detection, default selection and switching work correctly.
 - Audio switching tested in both directions with a simulated `pactl`, including delayed audio startup. The hardware test above covers GPU switching.
+- Tested `outputs` on a GTX 650 Ti during a running RTX session. HDMI reported `connected`, `disabled` and `Off`. An OpenGL compute check on the GTX returned 64 correct results out of 64. Automatic execution at login and turning off the RTX during the reverse switch still need hardware testing.
 
 ## Installation
 
-You need Linux with KDE Plasma 6 on Wayland and systemd-logind. Switching requires a numeric `XDG_SESSION_ID`.
+You need Linux with KDE Plasma 6 on Wayland, systemd-logind and `libdrm.so.2`. Switching requires a numeric `XDG_SESSION_ID`.
 
 > [!IMPORTANT]
 > **Run all commands as your regular user in your Plasma session without `sudo`.** This includes installation and `enable`. `auto`, `enable` and the optional `plasma-login` command request administrator privileges through `pkexec` when needed. With `--dry-run`, there is no privilege prompt.
@@ -76,11 +77,31 @@ The last command installs the executable at `~/.local/bin/gpu-switcher` and repl
 | --- | --- |
 | `Default GPU at boot` | The PCI address saved by `setup` for your user account. The separate `Boot graphics=yes` flag identifies the card the system marks as its boot GPU. |
 | `Next login` | The DRM path GPU Switcher resolves for the next Plasma session using the hardware it detects now. A valid temporary selection takes priority. |
-| `KDE (running)` | The value of `KWIN_DRM_DEVICES` in the current session's `kwin_wayland` environment, when GPU Switcher can identify a single value. |
+| `KDE (running)` | The value of `KWIN_DRM_DEVICES` in the current session's `kwin_wayland` environment, when GPU Switcher can identify a single value. Otherwise it checks the inherited setting against active Plasma and Linux outputs. |
 
 If **Next login** is unset, run `setup` first. If you have already done so, check whether the default card or the boot GPU has a device node and a connected output.
 
 If the KWin setting is missing, `switch` cannot determine which card to select. Specify the target card directly with `use <PCI address>`. Matching paths confirm the setting passed to KWin. Check actual GPU usage [after signing in](#3-after-signing-in).
+
+### Turn off the previous GPU’s outputs
+
+The current source includes this feature. If `gpu-switcher --help` does not list `outputs`, install a local build as described above. Output control requires `kscreen-doctor`, `jq`, `timeout`, a systemd user session with `systemd-run` and `systemd-notify`, and access to the previous GPU’s DRM node.
+
+When you use `auto`, `switch` or `use`, GPU Switcher saves both the target and previous PCI addresses for the current boot. After login it checks that every active Plasma output belongs unambiguously to the target. It then disables the active outputs of the previous GPU. It skips this step if the mapping is unclear, tools are missing or another process controls the device. Login and audio selection run independently.
+
+The same rule applies in both directions. GPU Switcher identifies the cards by PCI address and active DRM outputs, independently of vendor or model. Even with more than two cards, it turns off outputs only on the previous desktop GPU. The driver must support display control through Linux DRM/KMS. Tests cover simulated AMD, Intel and NVIDIA cards as well as identical models.
+
+If the previous monitor input still shows a scrambled picture, you can turn it off during the current session. Check the address and outputs before running the second command. For older selections without a previous GPU address, the target must belong to the saved GPU pair.
+
+```sh
+gpu-switcher outputs --dry-run
+gpu-switcher outputs
+gpu-switcher status
+```
+
+`Display: yes` with `Output enabled: no` means the monitor is still connected and the output is off. The driver stays loaded. The temporary user service `gpu-switcher-outputs.service` releases DRM master immediately and keeps the device open until logout to prevent the console from restoring the display on last close. KWin sets up the selected card’s outputs when you switch back. Select your monitor input as usual.
+
+Check `journalctl --user -u gpu-switcher-outputs.service -b` for problems. To release the device early, run `systemctl --user stop gpu-switcher-outputs.service`. Whether the console restores an image then depends on the driver.
 
 ### Check audio output
 
@@ -199,6 +220,7 @@ To switch back immediately, run `use` with the default card's PCI address. Previ
 | --- | --- | --- |
 | `auto [PCI address]` | Shows status, enables the target if needed and switches after confirmation. | Shows the switch plan or required driver activation. |
 | `status` | Lists devices, settings and suggested commands. | Already read-only. |
+| `outputs` | Turns off the previous GPU’s outputs without logging out. | Checks the mapping and lists affected outputs. |
 | `setup <PCI address>` | Sets the default GPU for Plasma. | Shows the card and the startup script path. |
 | `use <card>` | Selects a specific GPU and ends the session after confirmation. | Shows the target, detected outputs, DRM path and planned session termination. |
 | `switch` | Selects the other card when exactly two cards have connected outputs and the KWin setting uniquely identifies one of them. | Identifies the other card and shows the same preview as `use`. |

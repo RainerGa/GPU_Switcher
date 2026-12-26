@@ -5,6 +5,7 @@ use std::path::Path;
 pub struct Connector {
     pub name: String,
     pub status: String,
+    pub enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -265,7 +266,12 @@ pub fn detect_cards() -> Vec<Card> {
                 let conn_name = conn_dir[prefix.len()..].to_string();
                 let status = read_trim(&drm_root.join(conn_dir).join("status"))
                     .unwrap_or_else(|| "unknown".to_string());
-                connectors.push(Connector { name: conn_name, status });
+                let enabled = match read_trim(&drm_root.join(conn_dir).join("enabled")).as_deref() {
+                    Some("enabled") => Some(true),
+                    Some("disabled") => Some(false),
+                    _ => None,
+                };
+                connectors.push(Connector { name: conn_name, status, enabled });
             }
         }
         connectors.sort_by(|a, b| a.name.cmp(&b.name));
