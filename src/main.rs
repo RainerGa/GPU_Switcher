@@ -24,6 +24,8 @@ use crate::ui::Style;
 fn print_help(t: &T) {
     eprintln!("{}", t.help_title);
     eprintln!();
+    eprintln!("{}", t.help_privileges);
+    eprintln!();
     eprintln!("{}", t.help_usage);
     eprintln!("  {} setup <pci-busid>     {}", t.app_name, t.help_setup);
     eprintln!("  {} status                 {}", t.app_name, t.help_status);

@@ -17,7 +17,10 @@ Ich habe GPU Switcher entwickelt, um die stärkste Karte meines Rechners bei Bed
 
 ## Installation
 
-Du brauchst Linux mit KDE Plasma 6 unter Wayland und systemd-logind. Führe die Befehle als normaler Benutzer in einem Terminal deiner Plasma-Sitzung aus. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
+Du brauchst Linux mit KDE Plasma 6 unter Wayland und systemd-logind. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
+
+> [!IMPORTANT]
+> **Führe alle Befehle als normaler Benutzer ohne `sudo` in deiner Plasma-Sitzung aus.** Das gilt auch für die Installation und für `enable`. Nur `enable` fordert bei Bedarf über `pkexec` Administratorrechte an. Mit `--dry-run` entfällt diese Abfrage.
 
 Lade für Linux auf x86-64 das [Archiv](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/gpu-switcher-0.1.0-linux-x86_64.tar.gz) und die [Prüfsumme](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/SHA256SUMS) in dasselbe Verzeichnis. Öffne dort ein Terminal. Die folgenden Befehle installieren das Programm nur bei erfolgreicher Prüfung.
 
@@ -147,7 +150,7 @@ Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der S
 
 ## Treiber laden
 
-`enable` ist nur für PCI-Grafikkarten ohne gebundenen Treiber vorgesehen. Der Befehl benötigt Polkit mit `pkexec` und `/usr/sbin/modprobe`. Ohne PCI-Adresse funktioniert die automatische Auswahl nur bei genau einer ungebundenen Karte.
+`enable` ist nur für PCI-Grafikkarten ohne gebundenen Treiber vorgesehen. Starte den Befehl ohne `sudo`. GPU Switcher verwendet Polkit mit `pkexec`, um `/usr/sbin/modprobe` mit Administratorrechten auszuführen. Muss das Programm die Karte anschließend noch an den Treiber binden, kann eine zweite Abfrage erscheinen. Ohne PCI-Adresse funktioniert die automatische Auswahl nur bei genau einer ungebundenen Karte.
 
 > [!WARNING]
 > **Bei einer RTX 4060 mit proprietärem NVIDIA-Treiber und einer ungebundenen GTX 650 Ti ist besondere Vorsicht nötig.** GPU Switcher schlägt für die GTX `nouveau` vor. Beide Treiber gleichzeitig zu laden kann das System destabilisieren. Prüfe die Treiberkombination vor der Aktivierung. Wenn du ihre Verträglichkeit nicht einschätzen kannst, bleibe beim Trockenlauf.

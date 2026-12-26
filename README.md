@@ -17,7 +17,10 @@ I built GPU Switcher so I could dedicate my most powerful GPU to local AI worklo
 
 ## Installation
 
-You need Linux with KDE Plasma 6 on Wayland and systemd-logind. Run the commands as your regular user in a terminal inside your Plasma session. Switching requires a numeric `XDG_SESSION_ID`.
+You need Linux with KDE Plasma 6 on Wayland and systemd-logind. Switching requires a numeric `XDG_SESSION_ID`.
+
+> [!IMPORTANT]
+> **Run all commands as your regular user in your Plasma session without `sudo`.** This includes installation and `enable`. Only `enable` requests administrator privileges through `pkexec` when needed. With `--dry-run`, there is no privilege prompt.
 
 For Linux on x86-64, download the [archive](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/gpu-switcher-0.1.0-linux-x86_64.tar.gz) and [checksum file](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/SHA256SUMS) into the same directory. Open a terminal there. The commands below install the program only if the checksum matches.
 
@@ -147,7 +150,7 @@ To switch back immediately, run `use` with the default card's PCI address. Previ
 
 ## Load a driver
 
-`enable` is for PCI graphics cards without a bound driver. It requires Polkit with `pkexec` and `/usr/sbin/modprobe`. You can omit the PCI address only when exactly one card has no bound driver.
+`enable` is for PCI graphics cards without a bound driver. Run it without `sudo`. GPU Switcher uses Polkit and `pkexec` to run `/usr/sbin/modprobe` with administrator privileges. You may see a second prompt if GPU Switcher still needs to bind the card to the driver. You can omit the PCI address only when exactly one card has no bound driver.
 
 > [!WARNING]
 > **Take extra care with an RTX 4060 using the proprietary NVIDIA driver and an unbound GTX 650 Ti.** GPU Switcher proposes `nouveau` for the GTX. Loading both drivers at the same time can destabilize the system. Check the driver combination before enabling the card. If you are unsure about compatibility, stop after the dry run.

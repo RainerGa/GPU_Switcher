@@ -424,7 +424,7 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
 
     let modprobe_args = vec![driver.to_string()];
     if pkexec_cmd(t, "/usr/sbin/modprobe", &modprobe_args).is_err() {
-        return Err(tf!(t.enable_failed, driver, driver));
+        return Err(tf!(t.enable_failed, driver));
     }
 
     let dev_dir = Path::new("/sys/bus/pci/devices").join(&dev.pci_addr);
