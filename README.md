@@ -1,17 +1,25 @@
 # GPU Switcher
 
-Experimental Linux CLI for selecting the display GPU for the next KDE Plasma 6
-Wayland session. It sets KWin's `KWIN_DRM_DEVICES` and requests termination of
-the current session. Sign in again and select the new monitor input if needed.
+[![Linux build](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/RainerGa/GPU_Switcher/actions/workflows/build.yml)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](https://www.rust-lang.org/)
 
-**Save your work first.** A wrong device or driver can leave you without a
-graphical login. Keep a working text console. The selection applies to your
-Plasma account. Firmware and the bootloader control the initial boot display.
+**English** · [Deutsch](README.de.md)
 
-## Build
+GPU Switcher selects the graphics card for your next **KDE Plasma 6 session on Wayland**. You can switch between two cards and return to your default GPU automatically after a reboot.
 
-Use stable Rust and Cargo on Linux. The program uses only the Rust standard
-library. The default Linux build may link dynamically.
+**Example:** You set the RTX 4060 as your default, switch to a GTX 650 Ti and sign in again. Subsequent logins during the same boot keep the GTX. After a reboot, Plasma selects the RTX again if available.
+
+## Requirements
+
+- Linux with KDE Plasma 6, Wayland and systemd-logind
+- A connected display and a DRM device node for the target card
+- Stable Rust and Cargo to build the program
+- Polkit and `/usr/sbin/modprobe` for optional driver activation
+
+## Installation
+
+Run these commands from the project directory as your regular user. The Plasma startup script expects the executable at `~/.local/bin/gpu-switcher`.
 
 ```sh
 cargo test --locked
@@ -19,75 +27,46 @@ cargo build --release --locked
 install -Dm755 target/release/gpu-switcher ~/.local/bin/gpu-switcher
 ```
 
-Run as the logged-in user. Switching requires systemd-logind, a numeric
-`XDG_SESSION_ID` and Plasma's environment scripts. The CLI selects German or
-English according to the locale.
+## Set the default GPU
 
-## Set the default for each boot
+Use `status` to find your GPU's PCI address and replace the example address below. `--dry-run` previews the script location. The second `setup` command writes the script.
 
 ```sh
-gpu-switcher status
-gpu-switcher setup 0000:09:00.0 --dry-run
-gpu-switcher setup 0000:09:00.0
+~/.local/bin/gpu-switcher status
+~/.local/bin/gpu-switcher setup 0000:09:00.0 --dry-run
+~/.local/bin/gpu-switcher setup 0000:09:00.0
 ```
 
-Replace the example with the PCI address of your preferred GPU from `status`.
-Setup installs a per-user script at
-`${XDG_CONFIG_HOME:-$HOME/.config}/plasma-workspace/env/gpu-switcher.sh`.
-Keep the executable at `~/.local/bin/gpu-switcher`. The script resolves the
-PCI address to the current DRM node at each login. The GPU needs a connected
-display and a usable DRM device. If the requested device is unavailable,
-the script tries the default, then the firmware's boot GPU. If none can be
-selected it unsets the KWin setting.
+## Switch GPUs
 
-An override is stored with Linux's boot ID in
-`~/.local/state/gpu-switcher/selection`. Signing out and back in retains the
-override. A reboot expires it. To recover from a failed login, remove the
-script from a text console. If upgrading from a version that wrote
-`/etc/environment`, restore any previous system-wide setting separately.
+> **Save your work.** Confirming a switch ends the current session. Keep a text console available for recovery.
 
-## Select a GPU
+Check the target with `status`. In this example, `card1` is the second GPU. Preview the switch first.
 
 ```sh
-gpu-switcher status
-gpu-switcher use card1 --dry-run
-gpu-switcher use card1
+~/.local/bin/gpu-switcher use card1 --dry-run
+~/.local/bin/gpu-switcher use card1
 ```
 
-Replace `card1` with the target from `status`. You can also use its PCI address,
-DRM node or detected by-path alias. The target needs a connected display and
-a DRM character device. The setting uses `/dev/dri/cardN` because PCI addresses
-contain colons. Card numbers can change after reboot or driver changes.
+Sign in again and change the monitor input if needed. `use` also accepts PCI addresses, DRM device nodes and detected `by-path` aliases. `switch` selects the other card when exactly two cards have connected displays and KWin reports a single matching device. Both commands require a numeric `XDG_SESSION_ID`. Pass `--yes` to skip confirmation.
 
-`switch` toggles between exactly two cards with connected displays when the
-current session exposes one matching KWin device. If the selection is unclear,
-use `use <card>`. Both commands accept `--dry-run` and `--yes`. The latter skips
-the session confirmation.
+## Activate a driver
 
-If session termination fails, the selection may already be saved. Log out
-and back in to apply it, or reboot to return to the default.
+If a card has no driver, preview the operation with `~/.local/bin/gpu-switcher enable 0000:04:00.0 --dry-run`. Substitute your card's PCI address. Without an address, `enable` requires exactly one unbound GPU. After checking the plan, run the command without `--dry-run` and check `status` again.
 
-## Driver activation
+The tool tries `amdgpu` for AMD, `i915` for Intel and `nouveau` for NVIDIA. Check compatibility first. Loading a module can affect other devices. **Running nouveau alongside the proprietary NVIDIA driver can destabilize the system** and requires explicit confirmation.
 
-`enable` is a separate operation. Preview it with
-`gpu-switcher enable <pci-address> --dry-run`. Without an address it requires
-exactly one unbound display device. Driver activation requires Polkit (`pkexec`). The tool tries `amdgpu` for AMD, `i915`
-for Intel and `nouveau` for NVIDIA using `/usr/sbin/modprobe` and, if needed,
-the driver's sysfs bind interface. Check compatibility first. Loading a module
-can affect other devices. Running nouveau alongside the proprietary NVIDIA
-driver can destabilize the system and requires explicit confirmation.
-Run `status` again after activation.
+## How it works and limitations
 
-## Verification and limitations
+- The startup script at `${XDG_CONFIG_HOME:-$HOME/.config}/plasma-workspace/env/gpu-switcher.sh` resolves the current DRM path and sets `KWIN_DRM_DEVICES` for your account. Firmware and the bootloader control the initial boot display.
+- The temporary selection and Linux boot ID are stored in `~/.local/state/gpu-switcher/selection`. A new boot ID restores the default. If the target is unavailable, the tool tries the default card and then the boot GPU.
+- `status` shows the planned selection and detected KWin setting. Check the physical output and renderer separately. Drivers stay loaded. Other processes and driver reservations can occupy VRAM. Check usage with a tool such as `nvidia-smi` on supported cards.
+- Automated tests cover GPU selection and boot ID changes. A full hardware switch with VRAM measurements in both directions remains unverified.
 
-After login, compare the next login selection with the KWin setting reported by
-`status`. Check the physical output and the renderer independently. A matching
-setting alone cannot establish which GPU is rendering.
+## Recovery
 
-The tool leaves drivers loaded. It does not measure VRAM or guarantee that a
-GPU is available for compute. Other processes and driver reservations can
-occupy memory. Check both directions with the appropriate driver tools, such
-as `nvidia-smi` for supported NVIDIA devices.
+If session termination fails, the selection may already be saved. Sign in again or reboot. If graphical login fails, use a text console to move the startup script out of the `env` directory. Restore any earlier system-wide settings in `/etc/environment` separately.
 
-Automated tests cover boot ID changes, device selection, model lookup and locale detection.
-A full hardware switch and VRAM release in both directions remain unverified.
+## License
+
+[GNU General Public License v3.0](LICENSE)

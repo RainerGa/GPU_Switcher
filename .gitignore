@@ -4,6 +4,8 @@
 !/Cargo.toml
 !/Cargo.lock
 !/README.md
+!/README.de.md
+!/LICENSE
 
 # Rust sources. Keep new modules private until reviewed and listed here.
 !/src/
