@@ -37,6 +37,7 @@ fn print_help(t: &T) {
     eprintln!("  --dry-run, -n   {}", t.help_dry);
     eprintln!("  --help, -h      {}", t.help_help);
     eprintln!();
+    eprintln!("  {} status", ops::invocation(t));
     eprintln!("{}", t.help_example);
 }
 
@@ -109,6 +110,7 @@ fn main() {
             Some(c) => ops::use_card(&t, &style, c, yes, dry_run),
             None => {
                 eprintln!("{} {}", t.err_prefix, t.err_use_needs_card);
+                print_help(&t);
                 exit(2);
             }
         },
@@ -121,6 +123,14 @@ fn main() {
 
     if let Err(e) = result {
         eprintln!("{} {}", t.err_prefix, e);
+        if subcmd != "login-device" {
+            let command = ops::invocation(&t);
+            eprintln!("  {command} status");
+            eprintln!("  {command} --help");
+        }
         exit(1);
+    }
+    if matches!(subcmd.as_str(), "setup" | "enable") {
+        println!("  {} status", ops::invocation(&t));
     }
 }

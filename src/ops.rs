@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -7,17 +7,23 @@ use crate::i18n::T;
 use crate::state;
 use crate::ui::{self, Style};
 
-pub fn confirm(t: &T, prompt: &str, yes: bool) -> bool {
-    if yes {
-        return true;
+fn confirm(t: &T, prompt: &str) -> bool {
+    if !std::io::stdin().is_terminal() {
+        return false;
     }
     print!("{} {}", prompt, t.prompt_suffix);
-    let _ = std::io::stdout().flush();
+    if std::io::stdout().flush().is_err() {
+        return false;
+    }
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
         return false;
     }
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes" | "j" | "ja")
+}
+
+fn confirm_switch(t: &T, yes: bool, mut ask: impl FnMut(&str) -> bool) -> bool {
+    (yes || ask(t.confirm_restart)) && ask(t.confirm_ready)
 }
 
 fn run_cmd(t: &T, program: &str, args: &[String]) -> Result<(), String> {
@@ -104,7 +110,7 @@ fn print_after(t: &T, style: &Style, current: Option<&detect::Card>, target: &de
     }
     println!("  {}", t.after_monitor_fallback);
     println!("  {}", t.after_unsaved);
-    println!("  {}", style.dim(&t.after_verify));
+    println!("  {}: {} status", t.after_verify, invocation(t));
 }
 
 fn do_switch(
@@ -140,17 +146,18 @@ fn do_switch(
     print_after(t, style, current.as_ref(), card);
 
     if dry_run {
-        return Ok(());
-    }
-
-    if !confirm(t, t.confirm_restart, yes) {
-        println!("{}", t.aborted);
+        let command = invocation(t);
+        println!("  {command} use {}", card.pci_addr);
         return Ok(());
     }
 
     if session_id().is_none() {
         return Err(t.err_session.into());
     }
+    if !confirm_switch(t, yes, |prompt| confirm(t, prompt)) {
+        return Err(t.aborted.into());
+    }
+
     state::write_active(&card.pci_addr).map_err(|e| tf!(t.err_save_selection, e))?;
     if let Err(e) = terminate_session(t) {
         println!("{}", style.yellow(&tf!(t.terminate_failed, e)));
@@ -177,6 +184,15 @@ fn pick_target<'a>(
     }
 }
 
+pub fn invocation(t: &T) -> String {
+    let program = std::env::args().next().unwrap_or_else(|| t.app_name.into());
+    if !program.is_empty() && program.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)) {
+        program
+    } else {
+        format!("'{}'", program.replace('\'', "'\\''"))
+    }
+}
+
 pub fn status(t: &T, style: &Style) -> Result<(), String> {
     let cards = detect::detect_cards();
     let pci = detect::detect_pci_displays();
@@ -188,7 +204,7 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
     println!("=======================");
     println!();
     println!("{}", style.bold(&t.sel_heading));
-    if let Some(pci) = default {
+    if let Some(pci) = &default {
         println!("  {}: {}", t.boot_default, pci);
     } else {
         println!("  {}", t.err_setup);
@@ -271,7 +287,73 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
     }
 
     println!("{}", t.vram_unknown);
+    println!();
+    println!("{}", style.bold(t.next_steps));
+    let command = invocation(t);
+
+    for dev in unbound {
+        let Some(driver) = driver_for(&dev.vendor) else {
+            println!("  {} — {}", dev.pci_addr, t.enable_load_manually);
+            continue;
+        };
+        println!("  {} — {} ({})", t.help_enable, dev.pci_addr, driver);
+        println!("    {command} enable {} --dry-run", dev.pci_addr);
+        if driver == "nouveau" && detect::nvidia_proprietary_loaded() {
+            println!("    {}", style.yellow(t.enable_warn));
+        }
+        println!("    {command} enable {}", dev.pci_addr);
+        println!("    {command} status");
+        if default.is_some() {
+            println!("    {}", t.after_activation);
+            println!("    {command} use {} --dry-run", dev.pci_addr);
+            println!("    {command} use {}", dev.pci_addr);
+        }
+    }
+
+    let displays: Vec<_> = cards.into_iter().filter(|card| card.display_capable()).collect();
+    for card in &displays {
+        if default.as_deref() != Some(&card.pci_addr) {
+            println!("  {} — {}", t.help_setup, card.name);
+            println!("    {command} setup {} --dry-run", card.pci_addr);
+            println!("    {command} setup {}", card.pci_addr);
+        }
+    }
+    if default.is_some() && displays.len() >= 2 {
+        let target = pick_target(t, &displays, kwin_env.as_deref()).ok();
+        if target.is_some_and(|card| card.node.is_some()) {
+            println!("  {}", t.help_switch);
+            println!("    {command} switch --dry-run");
+            println!("    {command} switch");
+        } else if target.is_none() {
+            println!("  {}", t.err_ambiguous);
+        }
+        for card in &displays {
+            if card.node.is_none() || kwin_env.as_deref().is_some_and(|path| card.matches_path(path)) {
+                continue;
+            }
+            println!("  {} — {}", t.help_use, card.name);
+            println!("    {command} use {} --dry-run", card.name);
+            println!("    {command} use {}", card.name);
+        }
+    }
+    if default.is_some() && (displays.len() >= 2 || pci.iter().any(|d| !d.driver_bound)) {
+        println!("  {}", t.switch_notice);
+    }
+    if pci.iter().any(|d| d.vendor == "0x10de" && d.driver_bound) && detect::nvidia_proprietary_loaded() {
+        println!("  {}", t.check_vram);
+        println!("    nvidia-smi");
+    }
+    println!("  {command} --help");
     Ok(())
+}
+
+fn driver_for(vendor: &str) -> Option<&'static str> {
+    match vendor {
+        "0x1002" => Some("amdgpu"),
+        "0x10de" => Some("nouveau"),
+        "0x8086" => Some("i915"),
+        _ => None,
+    }
 }
 
 pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Result<(), String> {
@@ -312,11 +394,9 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
         detect::gpu_label(&dev.vendor, &dev.device)
     );
 
-    let driver = match dev.vendor.as_str() {
-        "0x1002" => "amdgpu",
-        "0x10de" => "nouveau",
-        "0x8086" => "i915",
-        _ => {
+    let driver = match driver_for(&dev.vendor) {
+        Some(driver) => driver,
+        None => {
             println!("{}", style.red(&tf!(t.enable_unknown_vendor, dev.vendor, dev.pci_addr)));
             return Err(t.enable_load_manually.into());
         }
@@ -324,7 +404,7 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
 
     if driver == "nouveau" && detect::nvidia_proprietary_loaded() {
         println!("{}", style.yellow(&t.enable_warn));
-        if !dry_run && !confirm(t, t.confirm_nouveau, false) {
+        if !dry_run && !confirm(t, t.confirm_nouveau) {
             return Err(t.aborted.into());
         }
     }
@@ -338,6 +418,7 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
             dev.pci_addr, driver
         );
         println!("  3. /sys/class/drm");
+        println!("  {} enable {}", invocation(t), dev.pci_addr);
         return Ok(());
     }
 
@@ -370,6 +451,11 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
             );
             if c.display_capable() {
                 println!("{}", t.enable_has_outputs);
+                if state::configured_default().is_some() {
+                    println!("  {} use {} --dry-run", invocation(t), c.pci_addr);
+                } else {
+                    println!("  {} setup {} --dry-run", invocation(t), c.pci_addr);
+                }
             } else {
                 println!("{}", t.enable_no_outputs);
             }
@@ -433,6 +519,22 @@ pub(crate) mod tests {
                 status: "connected".into(),
             }],
         }
+    }
+
+    #[test]
+    fn final_confirmation_is_required_even_with_yes() {
+        let t = T::new(Lang::De);
+        for yes in [false, true] {
+            let mut prompts = Vec::new();
+            assert!(!confirm_switch(&t, yes, |prompt| {
+                prompts.push(prompt.to_owned());
+                prompt != t.confirm_ready
+            }));
+            assert_eq!(prompts.last().unwrap(), t.confirm_ready);
+            assert_eq!(prompts.len(), if yes { 1 } else { 2 });
+        }
+        assert!(!confirm_switch(&t, false, |_| false));
+        assert!(confirm_switch(&t, true, |_| true));
     }
 
     #[test]

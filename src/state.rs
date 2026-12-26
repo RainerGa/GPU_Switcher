@@ -98,6 +98,7 @@ pub fn setup(t: &T, pci: &str, dry_run: bool) -> Result<(), String> {
     println!("{}: {} [{}]", t.boot_default, card.name, pci);
     println!("{}", path.display());
     if dry_run {
+        println!("  {} setup {pci}", crate::ops::invocation(t));
         return Ok(());
     }
     let binary = home().map_err(|e| e.to_string())?.join(".local/bin/gpu-switcher");
