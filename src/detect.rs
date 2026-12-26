@@ -281,7 +281,7 @@ pub fn detect_pci_displays() -> Vec<PciDisplay> {
     out
 }
 
-pub fn nvidia_proprietary_loaded() -> bool {
+pub fn nvidia_module_loaded() -> bool {
     if let Ok(content) = fs::read_to_string("/proc/modules") {
         for line in content.lines() {
             if line.starts_with("nvidia ") {

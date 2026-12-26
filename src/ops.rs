@@ -45,28 +45,20 @@ fn pkexec_cmd(t: &T, program: &str, args: &[String]) -> Result<(), String> {
     run_cmd(t, "pkexec", &full)
 }
 
-fn pkexec_write_file(t: &T, path: &Path, content: &str) -> Result<(), String> {
-    let mut child = Command::new("pkexec")
-        .arg("/usr/bin/tee")
-        .arg(path)
+fn pkexec_with_input(t: &T, args: &[&str], content: &str) -> Result<(), String> {
+    let mut child = Command::new("/usr/bin/pkexec")
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| tf!(t.err_pkexec_tee_start, e))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(content.as_bytes())
-            .map_err(|e| tf!(t.err_tee_write, e))?;
+        .map_err(|e| tf!(t.err_cmd_start, "pkexec", e))?;
+    let written = child.stdin.take().unwrap().write_all(content.as_bytes());
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        let command = args.join(" ");
+        return Err(tf!(t.err_cmd_exit, "pkexec", command, status));
     }
-    let status = child
-        .wait()
-        .map_err(|e| tf!(t.err_tee_wait, e))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(tf!(t.err_tee_exit, status))
-    }
+    written.map_err(|e| e.to_string())
 }
 
 fn session_id() -> Option<String> {
@@ -93,11 +85,14 @@ fn print_steps(t: &T, style: &Style, value: &str) {
     println!("  2. {}: {}", t.step_session, command);
 }
 
-fn print_after(t: &T, style: &Style, current: Option<&detect::Card>, target: &detect::Card) {
+fn print_after(t: &T, style: &Style, current: Option<&detect::Card>, target: &detect::Card, login: Option<&str>) {
     println!();
     println!("{}", style.bold(&t.after_heading));
     println!("  {}", t.after_screen);
     println!("  {}", style.yellow(&t.after_monitor));
+    if let Some(node) = login {
+        println!("     {}: {node}", t.login_setting);
+    }
     if let Some(card) = current {
         let outputs = card.connected_outputs();
         if !outputs.is_empty() {
@@ -113,12 +108,23 @@ fn print_after(t: &T, style: &Style, current: Option<&detect::Card>, target: &de
     println!("  {}: {} status", t.after_verify, invocation(t));
 }
 
+fn display_node<'a>(t: &T, card: &'a detect::Card) -> Result<&'a str, String> {
+    use std::os::unix::fs::FileTypeExt;
+    if !card.display_capable() {
+        return Err(tf!(t.use_warn_no_monitor, card.name));
+    }
+    card.node.as_deref()
+        .filter(|node| Path::new(node).metadata().is_ok_and(|m| m.file_type().is_char_device()))
+        .ok_or_else(|| t.err_node.to_owned())
+}
+
 fn do_switch(
     t: &T,
     style: &Style,
     card: &detect::Card,
     dry_run: bool,
     yes: bool,
+    pair: Option<(&str, &str)>,
 ) -> Result<(), String> {
     let active = detect::kwin_drm_devices();
     let current = match active {
@@ -129,25 +135,24 @@ fn do_switch(
         None => None,
     };
 
-    if !card.display_capable() {
-        return Err(tf!(t.use_warn_no_monitor, card.name));
-    }
-    let value = card.node.as_deref().ok_or(t.err_node.to_string())?;
-    use std::os::unix::fs::FileTypeExt;
-    if !Path::new(value).metadata().is_ok_and(|m| m.file_type().is_char_device()) {
-        return Err(t.err_node.to_string());
-    }
+    let value = display_node(t, card)?;
 
     if state::configured_default().is_none() {
         return Err(t.err_setup.into());
     }
+    let login = if plasma_login_available() { login_override(t)? } else { None };
+    if let Some(node) = &login {
+        let greeter = find_card(t, node)?;
+        display_node(t, &greeter)?;
+    }
     ui::panel(t, style, current.as_ref(), card);
     print_steps(t, style, value);
-    print_after(t, style, current.as_ref(), card);
+    print_after(t, style, current.as_ref(), card, login.as_deref());
 
     if dry_run {
         let command = invocation(t);
-        println!("  {command} use {}", card.pci_addr);
+        let action = if pair.is_some() { "auto" } else { "use" };
+        println!("  {command} {action} {}", card.pci_addr);
         return Ok(());
     }
 
@@ -158,6 +163,16 @@ fn do_switch(
         return Err(t.aborted.into());
     }
 
+    if let Some((default, partner)) = pair {
+        let target = find_card(t, &card.pci_addr)?;
+        if state::configured_default().as_deref() != Some(default)
+            || display_node(t, &target)? != value
+        {
+            return Err(t.auto_setup_changed.into());
+        }
+        state::save_pair(default, partner)
+            .map_err(|e| format!("{} {e}", t.auto_config_error))?;
+    }
     state::write_active(&card.pci_addr).map_err(|e| tf!(t.err_save_selection, e))?;
     if let Err(e) = terminate_session(t) {
         println!("{}", style.yellow(&tf!(t.terminate_failed, e)));
@@ -194,6 +209,10 @@ pub fn invocation(t: &T) -> String {
 }
 
 pub fn status(t: &T, style: &Style) -> Result<(), String> {
+    show_status(t, style, true)
+}
+
+fn show_status(t: &T, style: &Style, next_steps: bool) -> Result<(), String> {
     let cards = detect::detect_cards();
     let pci = detect::detect_pci_displays();
     let default = state::configured_default();
@@ -204,8 +223,19 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
     println!("=======================");
     println!();
     println!("{}", style.bold(&t.sel_heading));
+    if plasma_login_available() {
+        match login_override(t) {
+            Ok(node) => println!("  {}: {}", t.login_setting, node.as_deref().unwrap_or(t.sel_not_set)),
+            Err(error) => println!("  {}", style.yellow(&error)),
+        }
+    }
     if let Some(pci) = &default {
         println!("  {}: {}", t.boot_default, pci);
+        match state::saved_partner(pci) {
+            Ok(Some(other)) => println!("  {}: {}", t.auto_partner, other),
+            Err(error) => println!("  {} {}", t.auto_config_error, error),
+            Ok(None) => {}
+        }
     } else {
         println!("  {}", t.err_setup);
     }
@@ -288,8 +318,24 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
 
     println!("{}", t.vram_unknown);
     println!();
+    if !next_steps {
+        return Ok(());
+    }
     println!("{}", style.bold(t.next_steps));
     let command = invocation(t);
+
+    if default.is_some() && pci.len() >= 2 {
+        println!("  {}", t.help_auto);
+        println!("    {command} auto --dry-run");
+        println!("    {command}");
+    }
+
+    if plasma_login_available() && cards.iter().any(|c| c.display_capable() && c.node.is_some()) {
+        println!("  {}", t.login_hint);
+        for card in cards.iter().filter(|c| c.display_capable() && c.node.is_some()) {
+            println!("    {command} plasma-login {} --dry-run", card.pci_addr);
+        }
+    }
 
     for dev in unbound {
         let Some(driver) = driver_for(&dev.vendor) else {
@@ -298,7 +344,7 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
         };
         println!("  {} — {} ({})", t.help_enable, dev.pci_addr, driver);
         println!("    {command} enable {} --dry-run", dev.pci_addr);
-        if driver == "nouveau" && detect::nvidia_proprietary_loaded() {
+        if driver == "nouveau" && detect::nvidia_module_loaded() {
             println!("    {}", style.yellow(t.enable_warn));
         }
         println!("    {command} enable {}", dev.pci_addr);
@@ -339,7 +385,7 @@ pub fn status(t: &T, style: &Style) -> Result<(), String> {
     if default.is_some() && (displays.len() >= 2 || pci.iter().any(|d| !d.driver_bound)) {
         println!("  {}", t.switch_notice);
     }
-    if pci.iter().any(|d| d.vendor == "0x10de" && d.driver_bound) && detect::nvidia_proprietary_loaded() {
+    if pci.iter().any(|d| d.vendor == "0x10de" && d.driver_bound) && detect::nvidia_module_loaded() {
         println!("  {}", t.check_vram);
         println!("    nvidia-smi");
     }
@@ -387,9 +433,22 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
         }
     };
 
+    activate(t, style, dev, dry_run)?;
+    if dry_run {
+        println!("  {} enable {}", invocation(t), dev.pci_addr);
+    } else if let Ok(card) = find_card(t, &dev.pci_addr) {
+        if card.display_capable() {
+            let action = if state::configured_default().is_some() { "use" } else { "setup" };
+            println!("  {} {action} {} --dry-run", invocation(t), dev.pci_addr);
+        }
+    }
+    Ok(())
+}
+
+fn activate(t: &T, style: &Style, dev: &detect::PciDisplay, dry_run: bool) -> Result<(), String> {
     println!(
         "{} {} [{}]",
-        style.bold(&t.enable_start),
+        style.bold(if dry_run { t.enable_preview } else { t.enable_start }),
         dev.pci_addr,
         detect::gpu_label(&dev.vendor, &dev.device)
     );
@@ -402,7 +461,7 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
         }
     };
 
-    if driver == "nouveau" && detect::nvidia_proprietary_loaded() {
+    if driver == "nouveau" && detect::nvidia_module_loaded() {
         println!("{}", style.yellow(&t.enable_warn));
         if !dry_run && !confirm(t, t.confirm_nouveau) {
             return Err(t.aborted.into());
@@ -418,7 +477,6 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
             dev.pci_addr, driver
         );
         println!("  3. /sys/class/drm");
-        println!("  {} enable {}", invocation(t), dev.pci_addr);
         return Ok(());
     }
 
@@ -433,7 +491,8 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
             .join(driver)
             .join("bind");
         if bind_path.exists() {
-            if pkexec_write_file(t, &bind_path, &format!("{}\n", dev.pci_addr)).is_err() {
+            let args = ["/usr/bin/tee", bind_path.to_str().ok_or(t.enable_bind_failed)?];
+            if pkexec_with_input(t, &args, &format!("{}\n", dev.pci_addr)).is_err() {
                 return Err(t.enable_bind_failed.into());
             }
         } else {
@@ -441,32 +500,162 @@ pub fn enable(t: &T, style: &Style, target: Option<&str>, dry_run: bool) -> Resu
         }
     }
 
-    let cards = detect::detect_cards();
-    match cards.iter().find(|c| c.pci_addr == dev.pci_addr) {
-        Some(c) if c.node.is_some() => {
-            let drv = c.driver.as_deref().unwrap_or("?").to_string();
-            println!(
-                "{}",
-                style.green(&tf!(t.enable_success, c.pci_addr, c.name, drv))
-            );
-            if c.display_capable() {
-                println!("{}", t.enable_has_outputs);
-                if state::configured_default().is_some() {
-                    println!("  {} use {} --dry-run", invocation(t), c.pci_addr);
-                } else {
-                    println!("  {} setup {} --dry-run", invocation(t), c.pci_addr);
+    // DRM nodes and connectors can appear after modprobe returns.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let card = loop {
+        let detected = find_card(t, &dev.pci_addr).ok().filter(|c| c.node.is_some());
+        if detected.as_ref().is_some_and(detect::Card::display_capable)
+            || std::time::Instant::now() >= deadline
+        {
+            break detected;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let Some(card) = card else {
+        println!("{}", tf!(t.enable_no_card, dev.pci_addr));
+        return Err(t.enable_no_card_later.into());
+    };
+    let driver = card.driver.as_deref().unwrap_or("?");
+    println!("{}", style.green(&tf!(t.enable_success, card.pci_addr, card.name, driver)));
+    println!("{}", if card.display_capable() { t.enable_has_outputs } else { t.enable_no_outputs });
+    Ok(())
+}
+
+pub fn offer_auto(t: &T) -> bool {
+    let Some(default) = state::configured_default() else { return false };
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    println!("{}: {default}", t.boot_default);
+    match state::saved_partner(&default) {
+        Ok(Some(partner)) => println!("{}: {partner}", t.auto_partner),
+        Ok(None) => {
+            let devices = detect::detect_pci_displays();
+            if devices.len() == 2 {
+                if let Some(other) = devices.iter().find(|d| d.pci_addr != default) {
+                    println!("{}: {} [{}]", t.auto_partner, other.pci_addr,
+                        detect::gpu_label(&other.vendor, &other.device));
                 }
-            } else {
-                println!("{}", t.enable_no_outputs);
             }
         }
-        _ => {
-            println!("{}", tf!(t.enable_no_card, dev.pci_addr));
-            return Err(t.enable_no_card_later.into());
+        Err(e) => {
+            eprintln!("{} {e}", t.auto_config_error);
+            return false;
         }
     }
+    confirm(t, t.auto_prompt)
+}
 
-    Ok(())
+fn auto_target<'a>(
+    t: &T,
+    default: &'a str,
+    partner: &'a str,
+    current: Option<&str>,
+    requested: Option<&'a str>,
+) -> Result<&'a str, String> {
+    if let Some(target) = requested {
+        if current == Some(target) {
+            return Err(t.auto_current.into());
+        }
+        return Ok(target);
+    }
+    match current {
+        Some(active) if active == default => Ok(partner),
+        Some(active) if active == partner => Ok(default),
+        _ => Err(t.auto_ambiguous.into()),
+    }
+}
+
+fn choose_target<'a>(
+    t: &T,
+    primary: &'a detect::PciDisplay,
+    partner: &'a detect::PciDisplay,
+    dry_run: bool,
+) -> Result<&'a str, String> {
+    println!("{}", t.auto_choose);
+    for (index, dev) in [primary, partner].iter().enumerate() {
+        let model = detect::gpu_label(&dev.vendor, &dev.device);
+        println!("  {}. {model} [{}]", index + 1, dev.pci_addr);
+        println!("     {} auto {} --dry-run", invocation(t), dev.pci_addr);
+    }
+    if dry_run || !std::io::stdin().is_terminal() {
+        return Err(t.auto_ambiguous.into());
+    }
+    print!("{} [1/2] ", t.auto_target);
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    match answer.trim() {
+        "1" => Ok(&primary.pci_addr),
+        "2" => Ok(&partner.pci_addr),
+        _ => Err(t.aborted.into()),
+    }
+}
+
+pub fn auto(
+    t: &T,
+    style: &Style,
+    requested: Option<&str>,
+    yes: bool,
+    dry_run: bool,
+) -> Result<(), String> {
+    show_status(t, style, false)?;
+    let default = state::configured_default().ok_or(t.err_setup)?;
+    let devices = detect::detect_pci_displays();
+    let device = |pci: &str| {
+        devices.iter().find(|d| d.pci_addr == pci)
+            .ok_or_else(|| tf!(t.use_no_match, pci))
+    };
+    let primary = device(&default)?;
+    let partner = match requested {
+        Some(pci) if pci != default => device(pci)?,
+        _ => match state::saved_partner(&default)
+            .map_err(|e| format!("{} {e}", t.auto_config_error))?
+        {
+            Some(pci) => device(&pci)?,
+            None if devices.len() == 2 => devices.iter()
+                .find(|d| d.pci_addr != default).ok_or(t.auto_ambiguous)?,
+            None => return Err(t.auto_ambiguous.into()),
+        },
+    };
+    let cards = detect::detect_cards();
+    let active = detect::kwin_drm_devices();
+    let current = match active {
+        Some(path) => cards.iter().find(|c| c.matches_path(&path)),
+        // Before the second driver loads, only one GPU may have a DRM node.
+        None if cards.len() == 1 && (!primary.driver_bound || !partner.driver_bound) => {
+            cards.first().filter(|c| c.display_capable() && c.node.is_some())
+        }
+        None => None,
+    };
+    let active_pci = current.map(|c| c.pci_addr.as_str());
+    let target = match auto_target(t, &default, &partner.pci_addr, active_pci, requested) {
+        Ok(target) => target,
+        Err(_) if requested.is_none() => {
+            choose_target(t, primary, partner, dry_run)?
+        }
+        Err(error) => return Err(error),
+    };
+    let dev = device(target)?;
+    println!("{}: {} [{}]", t.auto_target, detect::gpu_label(&dev.vendor, &dev.device), target);
+    if !dry_run {
+        if session_id().is_none() {
+            return Err(t.err_session.into());
+        }
+        if !std::io::stdin().is_terminal() || (!yes && !confirm(t, t.auto_confirm)) {
+            return Err(t.aborted.into());
+        }
+    }
+    if !dev.driver_bound {
+        activate(t, style, dev, dry_run)?;
+        if dry_run {
+            println!("{}", t.auto_plan);
+            println!("  {} auto {target}", invocation(t));
+            return Ok(());
+        }
+    }
+    let card = find_card(t, target)?;
+    do_switch(t, style, &card, dry_run, true, Some((&default, &partner.pci_addr)))
 }
 
 pub fn switch(t: &T, style: &Style, yes: bool, dry_run: bool) -> Result<(), String> {
@@ -480,29 +669,125 @@ pub fn switch(t: &T, style: &Style, yes: bool, dry_run: bool) -> Result<(), Stri
     let active = detect::kwin_drm_devices();
     let target = pick_target(t, &display_capable, active.as_deref())?;
 
-    do_switch(t, style, target, dry_run, yes)
+    do_switch(t, style, target, dry_run, yes, None)
 }
 
-pub fn use_card(t: &T, style: &Style, card_arg: &str, yes: bool, dry_run: bool) -> Result<(), String> {
-    let cards = detect::detect_cards();
-    let card = cards.iter().find(|c| {
+fn find_card(t: &T, card_arg: &str) -> Result<detect::Card, String> {
+    detect::detect_cards().into_iter().find(|c| {
         c.name == card_arg
             || c.pci_addr == card_arg
             || c.by_path.as_deref() == Some(card_arg)
             || c.node.as_deref() == Some(card_arg)
-    });
-    let card = match card {
-        Some(c) => c,
-        None => return Err(tf!(t.use_no_match, card_arg)),
-    };
+    }).ok_or_else(|| tf!(t.use_no_match, card_arg))
+}
 
-    do_switch(t, style, card, dry_run, yes)
+pub fn use_card(t: &T, style: &Style, card_arg: &str, yes: bool, dry_run: bool) -> Result<(), String> {
+    let card = find_card(t, card_arg)?;
+    do_switch(t, style, &card, dry_run, yes, None)
+}
+
+const LOGIN_FILE: &str =
+    "/run/systemd/user/plasma-login-kwin_wayland.service.d/90-gpu-switcher.conf";
+const LOGIN_PREFIX: &str = "[Service]\nEnvironment=KWIN_DRM_DEVICES=";
+
+fn plasma_login_available() -> bool {
+    Path::new("/etc/systemd/system/display-manager.service")
+        .canonicalize()
+        .is_ok_and(|path| path.ends_with("plasmalogin.service"))
+        && Path::new("/usr/lib/systemd/user/plasma-login-kwin_wayland.service").is_file()
+}
+
+fn valid_node(node: &str) -> bool {
+    node.strip_prefix("/dev/dri/card")
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn login_override(t: &T) -> Result<Option<String>, String> {
+    let path = Path::new(LOGIN_FILE);
+    if path.is_symlink() {
+        return Err(t.login_conflict.into());
+    }
+    let contents = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(t.login_conflict.into()),
+    };
+    let node = contents.strip_prefix(LOGIN_PREFIX)
+        .and_then(|line| line.strip_suffix('\n'))
+        .filter(|node| valid_node(node))
+        .ok_or(t.login_conflict)?;
+    Ok(Some(node.to_owned()))
+}
+
+// Plasma Login starts its own KWin before the user's Plasma environment hook runs.
+pub fn plasma_login(t: &T, card_arg: &str, dry_run: bool) -> Result<(), String> {
+    if !plasma_login_available() {
+        return Err(t.login_unsupported.into());
+    }
+    let card = find_card(t, card_arg)?;
+    let node = display_node(t, &card)?;
+    if !valid_node(node) {
+        return Err(t.err_node.into());
+    }
+    let previous = login_override(t)?;
+    println!("{}: {} [{}] {}", t.login_setting, node, card.pci_addr, card.connected_outputs().join(", "));
+    println!("{}", t.login_scope);
+    println!("  {LOGIN_FILE}");
+    println!("  KWIN_DRM_DEVICES={node}");
+    if previous.as_deref() == Some(node) {
+        println!("{}", t.login_saved);
+        return Ok(());
+    }
+    if dry_run {
+        println!("  {} plasma-login {}", invocation(t), card.pci_addr);
+        return Ok(());
+    }
+    if !confirm(t, t.login_confirm) {
+        return Err(t.aborted.into());
+    }
+    let current = find_card(t, &card.pci_addr)?;
+    if display_node(t, &current)? != node || login_override(t)? != previous {
+        return Err(t.login_conflict.into());
+    }
+    let args = [
+        "/usr/bin/systemctl", "--global", "--runtime", "--no-reload", "edit", "--stdin",
+        "--drop-in=90-gpu-switcher.conf", "plasma-login-kwin_wayland.service",
+    ];
+    pkexec_with_input(t, &args, &format!("{LOGIN_PREFIX}{node}\n"))?;
+    if login_override(t)?.as_deref() != Some(node) {
+        return Err(t.login_conflict.into());
+    }
+    println!("{}", t.login_saved);
+    Ok(())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::i18n::Lang;
+
+    #[test]
+    fn auto_switches_in_both_directions_and_rejects_unclear_targets() {
+        let t = T::new(Lang::De);
+        let primary = "0000:09:00.0";
+        let other = "0000:04:00.0";
+        let target = |active, requested| auto_target(&t, primary, other, active, requested);
+        assert_eq!(target(Some(primary), None).unwrap(), other);
+        assert_eq!(target(Some(other), None).unwrap(), primary);
+        assert_eq!(target(None, Some(other)).unwrap(), other);
+        assert!(target(None, None).is_err());
+        assert!(target(Some("0000:02:00.0"), None).is_err());
+        assert!(target(Some(other), Some(other)).is_err());
+    }
+
+    #[test]
+    fn login_override_accepts_only_one_numbered_drm_card() {
+        assert!(valid_node("/dev/dri/card12"));
+        for value in ["/dev/dri/card", "/dev/dri/renderD128", "/dev/dri/card1:/dev/dri/card0",
+                      "/dev/dri/card1\nEnvironment=OTHER=1"] {
+            assert!(!valid_node(value));
+        }
+    }
 
     pub(crate) fn card(index: u8) -> detect::Card {
         detect::Card {

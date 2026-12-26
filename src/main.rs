@@ -27,11 +27,18 @@ fn print_help(t: &T) {
     eprintln!("{}", t.help_privileges);
     eprintln!();
     eprintln!("{}", t.help_usage);
-    eprintln!("  {} setup <pci-busid>     {}", t.app_name, t.help_setup);
-    eprintln!("  {} status                 {}", t.app_name, t.help_status);
-    eprintln!("  {} enable [pci-busid]     {}", t.app_name, t.help_enable);
-    eprintln!("  {} switch [--yes]         {}", t.app_name, t.help_switch);
-    eprintln!("  {} use <card>             {}", t.app_name, t.help_use);
+    for (command, description) in [
+        ("", t.help_start),
+        ("auto [pci-busid]", t.help_auto),
+        ("setup <pci-busid>", t.help_setup),
+        ("status", t.help_status),
+        ("enable [pci-busid]", t.help_enable),
+        ("plasma-login <card>", t.help_login),
+        ("switch [--yes]", t.help_switch),
+        ("use <card>", t.help_use),
+    ] {
+        eprintln!("  {} {command:21} {description}", t.app_name);
+    }
     eprintln!("                                     {}", t.help_use_args);
     eprintln!();
     eprintln!("{}", t.help_options);
@@ -77,20 +84,30 @@ fn main() {
         }
     }
 
-    let subcmd = match subcmd {
+    let subcmd = match subcmd.as_deref() {
         Some(c) => c,
+        None if args.is_empty() => {
+            if !ops::offer_auto(&t) {
+                print_help(&t);
+                return;
+            }
+            yes = true;
+            "auto"
+        }
+        None if dry_run => "auto",
         None => {
             print_help(&t);
             exit(2);
         }
     };
 
-    if subargs.len() > 1 || (!subargs.is_empty() && matches!(subcmd.as_str(), "status" | "switch")) {
+    if subargs.len() > 1 || (!subargs.is_empty() && matches!(subcmd, "status" | "switch")) {
         print_help(&t);
         exit(2);
     }
 
-    let result = match subcmd.as_str() {
+    let result = match subcmd {
+        "auto" => ops::auto(&t, &style, subargs.first().map(String::as_str), yes, dry_run),
         "setup" => match subargs.first() {
             Some(pci) => state::setup(&t, pci, dry_run),
             None => Err(t.err_setup.into()),
@@ -108,10 +125,11 @@ fn main() {
         "status" => ops::status(&t, &style),
         "enable" => ops::enable(&t, &style, subargs.first().map(|s| s.as_str()), dry_run),
         "switch" => ops::switch(&t, &style, yes, dry_run),
-        "use" => match subargs.first() {
+        "use" | "plasma-login" => match subargs.first() {
+            Some(c) if subcmd == "plasma-login" => ops::plasma_login(&t, c, dry_run),
             Some(c) => ops::use_card(&t, &style, c, yes, dry_run),
             None => {
-                eprintln!("{} {}", t.err_prefix, t.err_use_needs_card);
+                eprintln!("{} {} ({subcmd} <card>)", t.err_prefix, t.err_card);
                 print_help(&t);
                 exit(2);
             }
@@ -132,7 +150,7 @@ fn main() {
         }
         exit(1);
     }
-    if matches!(subcmd.as_str(), "setup" | "enable") {
+    if matches!(subcmd, "setup" | "enable" | "plasma-login") {
         println!("  {} status", ops::invocation(&t));
     }
 }

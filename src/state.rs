@@ -12,12 +12,57 @@ fn home() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME"))
 }
 
-fn hook_path() -> io::Result<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+fn config_dir() -> io::Result<PathBuf> {
+    Ok(std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .unwrap_or(home()?.join(".config"));
-    Ok(config.join("plasma-workspace/env/gpu-switcher.sh"))
+        .unwrap_or(home()?.join(".config")))
+}
+
+fn hook_path() -> io::Result<PathBuf> {
+    Ok(config_dir()?.join("plasma-workspace/env/gpu-switcher.sh"))
+}
+
+fn pair_path() -> io::Result<PathBuf> {
+    Ok(config_dir()?.join("gpu-switcher/pair"))
+}
+
+pub fn saved_partner(default: &str) -> io::Result<Option<String>> {
+    let data = match fs::read_to_string(pair_path()?) {
+        Ok(data) => data,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    parse_partner(&data, default)
+}
+
+fn valid_pci(address: &str) -> bool {
+    address.len() == 12 && address.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 => b == b':',
+        10 => b == b'.',
+        11 => matches!(b, b'0'..=b'7'),
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
+fn parse_partner(data: &str, default: &str) -> io::Result<Option<String>> {
+    let mut fields = data.split_whitespace();
+    match (fields.next(), fields.next(), fields.next()) {
+        (Some(a), Some(b), None) if a != b && valid_pci(a) && valid_pci(b) => {
+            if a == default {
+                Ok(Some(b.to_owned()))
+            } else if b == default {
+                Ok(Some(a.to_owned()))
+            } else {
+                Ok(None)
+            }
+        }
+        _ => Err(io::Error::from(io::ErrorKind::InvalidData)),
+    }
+}
+
+pub fn save_pair(default: &str, partner: &str) -> io::Result<()> {
+    write_atomic(pair_path()?, &format!("{default} {partner}\n"))
 }
 
 fn state_path() -> io::Result<PathBuf> {
@@ -84,14 +129,14 @@ unset gpu_switcher_node
 pub fn configured_default() -> Option<String> {
     let content = fs::read_to_string(hook_path().ok()?).ok()?;
     let pci = content.split_once(" login-device ")?.1.split_once(')')?.0;
-    (script(pci) == content).then(|| pci.to_owned())
+    (valid_pci(pci) && script(pci) == content).then(|| pci.to_owned())
 }
 
 pub fn setup(t: &T, pci: &str, dry_run: bool) -> Result<(), String> {
     let cards = crate::detect::detect_cards();
     let card = cards.iter().find(|c| c.pci_addr == pci && c.display_capable())
         .ok_or_else(|| tf!(t.use_no_match, pci))?;
-    if !pci.bytes().all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.')) {
+    if !valid_pci(pci) {
         return Err(tf!(t.use_no_match, pci));
     }
     let path = hook_path().map_err(|e| e.to_string())?;
@@ -114,6 +159,24 @@ pub fn setup(t: &T, pci: &str, dry_run: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_pair_follows_the_configured_default() {
+        let pair = "0000:09:00.0 0000:04:00.0\n";
+        assert_eq!(parse_partner(pair, "0000:09:00.0").unwrap().as_deref(), Some("0000:04:00.0"));
+        assert_eq!(parse_partner(pair, "0000:04:00.0").unwrap().as_deref(), Some("0000:09:00.0"));
+        assert_eq!(parse_partner(pair, "0000:03:00.0").unwrap(), None);
+    }
+
+    #[test]
+    fn rejects_invalid_saved_pairs() {
+        for pair in [
+            "", "0000:09:00.0", "0000:09:00.0 card1",
+            "0000:09:00.0 0000:09:00.0", "0000:09:00.0 0000:04:00.0 extra",
+        ] {
+            assert!(parse_partner(pair, "0000:09:00.0").is_err());
+        }
+    }
 
     #[test]
     fn override_expires_on_reboot() {

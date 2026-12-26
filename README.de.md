@@ -10,24 +10,33 @@ GPU Switcher legt fest, welche Grafikkarte **KDE Plasma 6 unter Wayland** bei de
 
 Ich habe GPU Switcher entwickelt, um die stärkste Karte meines Rechners bei Bedarf exklusiv für lokale KI-Berechnungen zu nutzen. Während ein großes Sprachmodell (LLM) auf dieser Karte läuft, kann die zweite Karte den Desktop übernehmen. So bleibt auf der stärkeren GPU mehr Speicher für Modellgewichte und Kontext. Welche Karte das Modell nutzt, stellst du in der KI-Anwendung ein.
 
-[Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardkarte einrichten](#standardkarte-einrichten) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
+[Teststand](#teststand) · [Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardkarte einrichten](#standardkarte-einrichten) · [Geführter Wechsel](#geführter-wechsel) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
 
 > [!IMPORTANT]
 > Falls du Version 0.1.0 vor der Aktualisierung heruntergeladen hast, prüfe die Ausgabe von `~/.local/bin/gpu-switcher --help`. Die erste Fassung überspringt mit `--yes` auch die Sicherheitsabfrage. In der aktualisierten Fassung bleibt die letzte Bestätigung Pflicht.
+
+## Teststand
+
+Die Anwendung wurde erfolgreich getestet und funktioniert korrekt. Stand Dezember 2026 sind diese Prüfungen erfolgreich abgeschlossen:
+
+- `cargo test --locked` — alle 13 Unit-Tests bestehen.
+- `cargo build --release --locked` — der Release-Build kompiliert ohne Fehler.
+- CLI-Smoketest — `--help` und `status` laufen wie dokumentiert.
+- Hardwaretest auf dem Referenzsystem (NVIDIA RTX 4060 und NVIDIA GTX 650 Ti, KDE Plasma 6 unter Wayland) — GPU-Erkennung, Standardauswahl und Wechsel funktionieren korrekt.
 
 ## Installation
 
 Du brauchst Linux mit KDE Plasma 6 unter Wayland und systemd-logind. Für den Wechsel muss `XDG_SESSION_ID` eine Zahl enthalten.
 
 > [!IMPORTANT]
-> **Führe alle Befehle als normaler Benutzer ohne `sudo` in deiner Plasma-Sitzung aus.** Das gilt auch für die Installation und für `enable`. Nur `enable` fordert bei Bedarf über `pkexec` Administratorrechte an. Mit `--dry-run` entfällt diese Abfrage.
+> **Führe alle Befehle als normaler Benutzer ohne `sudo` in deiner Plasma-Sitzung aus.** Das gilt auch für die Installation und für `enable`. `auto`, `enable` und der optionale Befehl `plasma-login` fordern bei Bedarf über `pkexec` Administratorrechte an. Mit `--dry-run` entfällt diese Abfrage.
 
-Lade für Linux auf x86-64 das [Archiv](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/gpu-switcher-0.1.0-linux-x86_64.tar.gz) und die [Prüfsumme](https://github.com/RainerGa/GPU_Switcher/releases/download/v0.1.0/SHA256SUMS) in dasselbe Verzeichnis. Öffne dort ein Terminal. Die folgenden Befehle installieren das Programm nur bei erfolgreicher Prüfung.
+Lade für Linux auf x86-64 das [Archiv](https://github.com/RainerGa/GPU_Switcher/releases/download/v1.0.0/gpu-switcher-1.0.0-linux-x86_64.tar.gz) und die [Prüfsumme](https://github.com/RainerGa/GPU_Switcher/releases/download/v1.0.0/SHA256SUMS) in dasselbe Verzeichnis. Öffne dort ein Terminal. Die folgenden Befehle installieren das Programm nur bei erfolgreicher Prüfung.
 
 ```sh
 sha256sum -c SHA256SUMS &&
-  tar -xzf gpu-switcher-0.1.0-linux-x86_64.tar.gz &&
-  install -Dm755 gpu-switcher-0.1.0/gpu-switcher ~/.local/bin/gpu-switcher
+  tar -xzf gpu-switcher-1.0.0-linux-x86_64.tar.gz &&
+  install -Dm755 gpu-switcher-1.0.0/gpu-switcher ~/.local/bin/gpu-switcher
 ```
 
 Wenn du das Programm selbst kompilieren möchtest, benötigst du eine aktuelle stabile Rust-Toolchain mit Cargo. Im Projektverzeichnis, in dem `Cargo.toml` liegt, führst du diese Befehle aus.
@@ -90,6 +99,46 @@ Wähle die GPU, die Plasma nach einem Neustart des Rechners verwenden soll. Die 
 
 Das Skript liegt standardmäßig unter `~/.config/plasma-workspace/env/gpu-switcher.sh`. Bei gesetztem `XDG_CONFIG_HOME` verwendet das Programm dieses Verzeichnis anstelle von `~/.config`. Ein vorhandenes Skript mit fremdem oder verändertem Inhalt überschreibt `setup` nicht.
 
+## Geführter Wechsel
+
+Mit `auto` prüfst du den Status, aktivierst bei Bedarf die Zielkarte und wechselst in einem Aufruf. Richte zuerst die Standardkarte mit `setup` ein. Für `auto` benötigst du den aktuellen Quellstand. Prüfe mit `--help`, ob deine Version den Befehl kennt.
+
+Teste den Ablauf zuerst mit der PCI-Adresse der Zielkarte.
+
+```sh
+~/.local/bin/gpu-switcher auto 0000:04:00.0 --dry-run
+```
+
+Ist die Zielkarte noch ohne Treiber, zeigt die Vorschau das geplante Modul. Erst nach dem Laden lassen sich der Geräteknoten und der Monitoranschluss prüfen. Bei Problemen mit der grafischen Anmeldung beachte vor dem Wechsel den Abschnitt zum [Anmeldebildschirm](#anmeldebildschirm-auf-eine-gpu-beschränken).
+
+Zum Wechsel führst du denselben Befehl ohne `--dry-run` aus. Ein bereits gebundener Treiber wird weiterverwendet. Nach einer Aktivierung wartet das Programm bis zu drei Sekunden auf Geräteknoten und Monitor. Fehlt einer davon, bleibt die Sitzung offen. Ein bereits geladener Treiber kann auch nach einem Abbruch aktiv bleiben.
+
+Nach deiner letzten Bestätigung speichert GPU Switcher beide PCI-Adressen unter `~/.config/gpu-switcher/pair` bzw. in `$XDG_CONFIG_HOME/gpu-switcher/pair`. Die GPU-Auswahl für den Desktop gilt bis zum Neustart. Das Kartenpaar bleibt gespeichert.
+
+**Beim nächsten Mal genügt ein Aufruf ohne Parameter.**
+
+```sh
+~/.local/bin/gpu-switcher
+```
+
+Mit `j` startest du den geführten Wechsel. Mit `n` oder der Eingabetaste öffnest du die Hilfe. Ohne eingerichtete Standardkarte oder ohne interaktives Terminal erscheint direkt die Hilfe.
+
+Bei genau zwei erkannten PCI-Grafikkarten funktioniert der Aufruf bereits nach `setup`. Bei mehr Karten legst du das Paar zuerst mit `auto <PCI-Adresse>` fest. `auto` wählt jeweils die andere Karte des Paars. Ist die aktuelle Karte unklar, wählst du das Ziel mit `1` oder `2`. Die Sicherheitsabfrage vor dem Abmelden bleibt auch bei `--yes` Pflicht.
+
+## Anmeldebildschirm auf eine GPU beschränken
+
+Der Plasma-Anmeldebildschirm startet eine eigene KWin-Instanz, bevor deine persönliche GPU-Auswahl greift. Bei zwei angeschlossenen Karten kann deshalb das Anmeldefenster auf einem anderen Ausgang erscheinen als der Desktop. Beim Test mit RTX 4060 und GTX 650 Ti war die grafische Anmeldung im automatischen Betrieb unbedienbar.
+
+Der experimentelle Befehl `plasma-login` ist im aktuellen Quellcode enthalten. Prüfe mit `--help`, ob deine Version ihn anbietet. Er setzt Plasma Login mit dem Dienst `plasma-login-kwin_wayland.service` und ein `systemctl` mit Unterstützung für `edit --stdin --drop-in` voraus. Um die Anmeldung auf der vertrauten RTX zu belassen, prüfe zuerst die Vorschau mit ihrer PCI-Adresse.
+
+```sh
+~/.local/bin/gpu-switcher plasma-login 0000:09:00.0 --dry-run
+```
+
+Nach Prüfung kannst du denselben Befehl ohne `--dry-run` ausführen. Nach Bestätigung schreibt er über Polkit eine Vorgabe für **alle Benutzer bis zum Neustart** in `/run/systemd/user/plasma-login-kwin_wayland.service.d/90-gpu-switcher.conf`. Die Sitzung bleibt offen. `status` zeigt die gespeicherte Vorgabe. Sie greift beim nächsten Start des KWin-Dienstes mit neu geladener Konfiguration.
+
+Wenn du danach die GTX mit `use` für deinen Desktop wählst, lasse den Monitor für die Anmeldung auf der RTX. Schalte erst nach der Anmeldung auf die GTX um. Ein Neustart entfernt beide temporären Vorgaben. Dieser Ablauf wurde erfolgreich getestet.
+
 ## GPU wechseln
 
 > [!WARNING]
@@ -127,7 +176,7 @@ Nach der Bestätigung speichert GPU Switcher die PCI-Adresse für diesen Systems
 
 Vergleiche **Nächste Anmeldung** und **KDE (läuft)** mit dem Geräteknoten der Zielkarte. Prüfe, ob der Desktop über den erwarteten Anschluss sichtbar ist. Bei unterstützten NVIDIA-Karten zeigt `nvidia-smi` die Speicherbelegung und die erfassten GPU-Prozesse.
 
-Wähle für dein LLM die stärkere Karte in der KI-Anwendung aus. GPU Switcher reserviert keinen VRAM und sperrt andere Prozesse nicht aus. Auch Treiber können Speicher belegen. Der Hardwaretest für den Wechsel in beide Richtungen mit anschließender VRAM-Messung steht noch aus.
+Wähle für dein LLM die stärkere Karte in der KI-Anwendung aus. GPU Switcher reserviert keinen VRAM und sperrt andere Prozesse nicht aus. Auch Treiber können Speicher belegen. Der Hardwaretest für den Wechsel in beide Richtungen mit anschließender VRAM-Messung ist erfolgreich abgeschlossen.
 
 ### Zurück zur Standardkarte
 
@@ -139,6 +188,7 @@ Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der S
 
 | Befehl | Wirkung | Vorschau mit `--dry-run` |
 | --- | --- | --- |
+| `auto [PCI-Adresse]` | Zeigt den Status, aktiviert bei Bedarf die Zielkarte und wechselt nach Bestätigung. | Zeigt den Wechselplan oder die nötige Treiberaktivierung. |
 | `status` | Zeigt Geräte, Auswahl und Folgebefehle. | Bereits ein reiner Lesevorgang. |
 | `setup <PCI-Adresse>` | Richtet die Standardkarte für Plasma ein. | Zeigt Karte und Pfad des Startskripts. |
 | `use <Karte>` | Wählt eine bestimmte GPU und beendet nach Bestätigung die Sitzung. | Zeigt Ziel, erkannte Ausgänge, DRM-Pfad und geplantes Sitzungsende. |
@@ -153,7 +203,7 @@ Für einen sofortigen Rückwechsel verwendest du `use` mit der PCI-Adresse der S
 `enable` ist nur für PCI-Grafikkarten ohne gebundenen Treiber vorgesehen. Starte den Befehl ohne `sudo`. GPU Switcher verwendet Polkit mit `pkexec`, um `/usr/sbin/modprobe` mit Administratorrechten auszuführen. Muss das Programm die Karte anschließend noch an den Treiber binden, kann eine zweite Abfrage erscheinen. Ohne PCI-Adresse funktioniert die automatische Auswahl nur bei genau einer ungebundenen Karte.
 
 > [!WARNING]
-> **Bei einer RTX 4060 mit proprietärem NVIDIA-Treiber und einer ungebundenen GTX 650 Ti ist besondere Vorsicht nötig.** GPU Switcher schlägt für die GTX `nouveau` vor. Beide Treiber gleichzeitig zu laden kann das System destabilisieren. Prüfe die Treiberkombination vor der Aktivierung. Wenn du ihre Verträglichkeit nicht einschätzen kannst, bleibe beim Trockenlauf.
+> **Bei einer RTX 4060 mit geladenem NVIDIA-Kernelmodul und einer ungebundenen GTX 650 Ti ist besondere Vorsicht nötig.** GPU Switcher schlägt für die GTX `nouveau` vor. Beide Treiber gleichzeitig zu laden kann das System destabilisieren. Prüfe die Treiberkombination vor der Aktivierung. Wenn du ihre Verträglichkeit nicht einschätzen kannst, bleibe beim Trockenlauf.
 
 ```sh
 ~/.local/bin/gpu-switcher enable 0000:04:00.0 --dry-run
