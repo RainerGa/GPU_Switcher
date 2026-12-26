@@ -1,0 +1,333 @@
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone)]
+pub struct Connector {
+    pub name: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Card {
+    pub name: String,
+    pub pci_addr: String,
+    pub driver: Option<String>,
+    pub vendor: String,
+    pub device: String,
+    pub by_path: Option<String>,
+    pub node: Option<String>,
+    pub boot_vga: bool,
+    pub connectors: Vec<Connector>,
+}
+
+impl Card {
+    pub fn display_capable(&self) -> bool {
+        self.connectors.iter().any(|c| c.status == "connected")
+    }
+
+    pub fn connected_outputs(&self) -> Vec<String> {
+        self.connectors
+            .iter()
+            .filter(|c| c.status == "connected")
+            .map(|c| c.name.clone())
+            .collect()
+    }
+
+    pub fn matches_path(&self, path: &str) -> bool {
+        self.node.as_deref() == Some(path) || self.by_path.as_deref() == Some(path)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PciDisplay {
+    pub pci_addr: String,
+    pub vendor: String,
+    pub device: String,
+    pub driver_bound: bool,
+    pub boot_vga: bool,
+}
+
+pub fn vendor_name(v: &str) -> &'static str {
+    match v {
+        "0x10de" => "NVIDIA",
+        "0x1002" => "AMD",
+        "0x8086" => "Intel",
+        _ => "Unknown",
+    }
+}
+
+fn gpu_model_name_from(content: &str, vendor: &str, device: &str) -> Option<String> {
+    let vendor = vendor
+        .strip_prefix("0x")
+        .unwrap_or(vendor)
+        .to_ascii_lowercase();
+    let device = device
+        .strip_prefix("0x")
+        .unwrap_or(device)
+        .to_ascii_lowercase();
+    let mut in_vendor = false;
+
+    for line in content.lines() {
+        if line.starts_with('\t') {
+            if !in_vendor {
+                continue;
+            }
+            let entry = line.trim_start();
+            let Some((id, name)) = entry.split_once("  ") else {
+                continue;
+            };
+            if id.eq_ignore_ascii_case(&device) {
+                let name = name.trim();
+                if let Some(start) = name.find('[') {
+                    if let Some(end) = name[start + 1..].find(']') {
+                        return Some(name[start + 1..start + 1 + end].to_string());
+                    }
+                }
+                return Some(name.to_string());
+            }
+        } else if !line.is_empty() && !line.starts_with('#') {
+            let Some((id, _)) = line.split_once("  ") else {
+                continue;
+            };
+            in_vendor = id.eq_ignore_ascii_case(&vendor);
+        }
+    }
+    None
+}
+
+pub fn gpu_model_name(vendor: &str, device: &str) -> Option<String> {
+    let paths = [
+        "/usr/share/hwdata/pci.ids",
+        "/usr/share/misc/pci.ids",
+        "/usr/share/pci.ids",
+    ];
+    for path in paths {
+        if let Ok(content) = fs::read_to_string(path) {
+            if let Some(name) = gpu_model_name_from(&content, vendor, device) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+pub fn gpu_label(vendor: &str, device: &str) -> String {
+    match gpu_model_name(vendor, device) {
+        Some(model) => format!("{} {}", vendor_name(vendor), model),
+        None => format!("{}:{}", vendor_name(vendor), device),
+    }
+}
+
+fn read_trim(path: &Path) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{gpu_label, gpu_model_name_from};
+
+    #[test]
+    fn extracts_readable_gpu_model() {
+        let pci_ids = "\
+10de  NVIDIA Corporation
+\t11c6  GK106 [GeForce GTX 650 Ti]
+\t2805  AD104 [GeForce RTX 4060]
+1002  Advanced Micro Devices, Inc.
+\t73bf  Navi 21 [Radeon RX 6800 XT]
+";
+        assert_eq!(
+            gpu_model_name_from(pci_ids, "0x10de", "0x11c6").as_deref(),
+            Some("GeForce GTX 650 Ti")
+        );
+        assert_eq!(
+            gpu_model_name_from(pci_ids, "0x10de", "0x2805").as_deref(),
+            Some("GeForce RTX 4060")
+        );
+        assert_eq!(gpu_model_name_from(pci_ids, "0x10de", "0xffff"), None);
+    }
+
+    #[test]
+    fn falls_back_to_pci_id() {
+        assert_eq!(gpu_label("0xdead", "0xbeef"), "Unknown:0xbeef");
+    }
+}
+
+fn canonical_basename(path: &Path) -> Option<String> {
+    fs::canonicalize(path)
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+}
+
+pub fn detect_cards() -> Vec<Card> {
+    let mut cards = Vec::new();
+    let drm_root = Path::new("/sys/class/drm");
+    let entries = match fs::read_dir(drm_root) {
+        Ok(e) => e,
+        Err(_) => return cards,
+    };
+
+    let mut card_names: Vec<String> = Vec::new();
+    let mut conn_map: Vec<(String, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with("card") {
+            continue;
+        }
+        if name.contains('-') {
+            let card = name.split('-').next().unwrap_or("").to_string();
+            conn_map.push((card, name));
+        } else {
+            card_names.push(name);
+        }
+    }
+    card_names.sort();
+
+    for name in card_names {
+        let card_dir = drm_root.join(&name);
+        let pci_addr =
+            canonical_basename(&card_dir.join("device")).unwrap_or_else(|| "unknown".to_string());
+        let driver = canonical_basename(&card_dir.join("device").join("driver"));
+        let vendor =
+            read_trim(&card_dir.join("device").join("vendor")).unwrap_or_else(|| "0x0000".to_string());
+        let device =
+            read_trim(&card_dir.join("device").join("device")).unwrap_or_else(|| "0x0000".to_string());
+        let boot_vga = read_trim(&card_dir.join("device").join("boot_vga"))
+            .map(|v| v == "1")
+            .unwrap_or(false);
+
+        let by_path = {
+            let bp_name = format!("pci-{}-card", pci_addr);
+            let bp_path = Path::new("/dev/dri/by-path").join(&bp_name);
+            if bp_path.exists() {
+                Some(format!("/dev/dri/by-path/{}", bp_name))
+            } else {
+                None
+            }
+        };
+        let node = {
+            let n = Path::new("/dev/dri").join(&name);
+            if n.exists() {
+                Some(format!("/dev/dri/{}", name))
+            } else {
+                None
+            }
+        };
+
+        let mut connectors = Vec::new();
+        let prefix = format!("{}-", name);
+        for (card, conn_dir) in &conn_map {
+            if card == &name {
+                let conn_name = conn_dir[prefix.len()..].to_string();
+                let status = read_trim(&drm_root.join(conn_dir).join("status"))
+                    .unwrap_or_else(|| "unknown".to_string());
+                connectors.push(Connector { name: conn_name, status });
+            }
+        }
+        connectors.sort_by(|a, b| a.name.cmp(&b.name));
+
+        cards.push(Card {
+            name,
+            pci_addr,
+            driver,
+            vendor,
+            device,
+            by_path,
+            node,
+            boot_vga,
+            connectors,
+        });
+    }
+
+    cards
+}
+
+pub fn detect_pci_displays() -> Vec<PciDisplay> {
+    let mut out = Vec::new();
+    let pci_root = Path::new("/sys/bus/pci/devices");
+    let entries = match fs::read_dir(pci_root) {
+        Ok(e) => e,
+        Err(_) => return out,
+    };
+
+    for entry in entries.flatten() {
+        let addr = entry.file_name().to_string_lossy().to_string();
+        let dev_dir = pci_root.join(&addr);
+        let class = match read_trim(&dev_dir.join("class")) {
+            Some(c) => c,
+            None => continue,
+        };
+        if !class.starts_with("0x03") {
+            continue;
+        }
+        let vendor = read_trim(&dev_dir.join("vendor")).unwrap_or_default();
+        let device = read_trim(&dev_dir.join("device")).unwrap_or_default();
+        let driver_bound = dev_dir.join("driver").symlink_metadata().is_ok();
+        let boot_vga = read_trim(&dev_dir.join("boot_vga"))
+            .map(|v| v == "1")
+            .unwrap_or(false);
+        out.push(PciDisplay {
+            pci_addr: addr,
+            vendor,
+            device,
+            driver_bound,
+            boot_vga,
+        });
+    }
+
+    out.sort_by(|a, b| a.pci_addr.cmp(&b.pci_addr));
+    out
+}
+
+pub fn nvidia_proprietary_loaded() -> bool {
+    if let Ok(content) = fs::read_to_string("/proc/modules") {
+        for line in content.lines() {
+            if line.starts_with("nvidia ") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn kwin_drm_devices() -> Option<String> {
+    let proc_root = Path::new("/proc");
+    let entries = match fs::read_dir(proc_root) {
+        Ok(e) => e,
+        Err(_) => return None,
+    };
+
+    let session = std::env::var("XDG_SESSION_ID").ok()?;
+    let mut selected = None;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.chars().all(|c| c.is_ascii_digit()) || name.is_empty() {
+            continue;
+        }
+        let pid_dir = proc_root.join(&name);
+        let comm = match read_trim(&pid_dir.join("comm")) {
+            Some(c) => c,
+            None => continue,
+        };
+        if comm != "kwin_wayland" {
+            continue;
+        }
+        if let Ok(env) = fs::read(pid_dir.join("environ")) {
+            let mut vars = env.split(|b| *b == 0);
+            if !vars.any(|var| var.strip_prefix(b"XDG_SESSION_ID=") == Some(session.as_bytes())) {
+                continue;
+            }
+            for var in env.split(|b| *b == 0) {
+                if let Some(val) = var.strip_prefix(b"KWIN_DRM_DEVICES=") {
+                    if selected.is_some() {
+                        return None;
+                    }
+                    selected = Some(String::from_utf8_lossy(val).to_string());
+                }
+            }
+        }
+    }
+    selected
+}

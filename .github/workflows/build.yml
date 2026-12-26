@@ -1,0 +1,17 @@
+name: Linux build
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: target/release/gpu-switcher --help

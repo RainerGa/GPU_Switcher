@@ -1,0 +1,20 @@
+# Public repository: ignore everything unless explicitly listed below.
+*
+!/.gitignore
+!/Cargo.toml
+!/Cargo.lock
+!/README.md
+
+# Rust sources. Keep new modules private until reviewed and listed here.
+!/src/
+!/src/detect.rs
+!/src/i18n.rs
+!/src/main.rs
+!/src/ops.rs
+!/src/state.rs
+!/src/ui.rs
+
+# Only the reviewed GitHub Actions workflow.
+!/.github/
+!/.github/workflows/
+!/.github/workflows/build.yml
