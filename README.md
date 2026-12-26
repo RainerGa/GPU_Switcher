@@ -6,9 +6,11 @@
 
 **English** · [Deutsch](README.de.md)
 
-GPU Switcher lets you choose which graphics card **KDE Plasma 6 on Wayland** should use the next time you sign in. Switching requires a new session. After a reboot, Plasma uses the default card you chose with `setup` if it is available.
+**GPU Switcher frees up VRAM for local LLMs and other AI workloads** by moving the KDE Plasma 6 desktop to a second GPU on Linux with Wayland.
 
-I built GPU Switcher so I could dedicate my most powerful GPU to local AI workloads whenever I needed it. While a large language model (LLM) runs on that card, a second card can handle the desktop. That leaves more video memory for model weights and context. You select the GPU for the model in your AI application.
+I built GPU Switcher so my most powerful graphics card could hold more model weights and context for a large language model (LLM). You choose the GPU for the model in your AI application.
+
+The desktop switches GPUs when you sign in again. GPU Switcher also selects the matching audio output automatically. After a reboot, Plasma uses the default card you chose with `setup` if it is available.
 
 [Test status](#test-status) · [Installation](#installation) · [Check status](#check-status) · [Set the default GPU](#set-the-default-gpu) · [Guided switch](#guided-switch) · [Switch GPUs](#switch-gpus) · [Load a driver](#load-a-driver) · [Recovery](#recovery)
 

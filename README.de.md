@@ -6,9 +6,11 @@
 
 [English](README.md) · **Deutsch**
 
-GPU Switcher legt fest, welche Grafikkarte **KDE Plasma 6 unter Wayland** bei der nächsten Anmeldung verwenden soll. Für den Wechsel meldest du dich neu an. Nach einem Neustart des Rechners nutzt Plasma wieder die mit `setup` eingerichtete Standardgrafikkarte, sofern sie verfügbar ist.
+**GPU Switcher schafft mehr freien Grafikspeicher (VRAM) für lokale LLMs und andere KI-Anwendungen.** Dazu verlagert das Programm den KDE-Plasma-6-Desktop unter Linux mit Wayland auf eine zweite Grafikkarte.
 
-Ich habe GPU Switcher entwickelt, um die stärkste Grafikkarte meines Rechners bei Bedarf exklusiv für lokale KI-Berechnungen zu nutzen. Während ein großes Sprachmodell (LLM) auf dieser Grafikkarte läuft, kann die zweite Grafikkarte den Desktop übernehmen. So bleibt auf der stärkeren GPU mehr Speicher für Modellgewichte und Kontext. Welche Grafikkarte das Modell nutzt, stellst du in der KI-Anwendung ein.
+Ich habe GPU Switcher entwickelt, damit auf meiner stärksten Grafikkarte mehr Speicher für die Modellgewichte und den Kontext eines großen Sprachmodells (LLM) bleibt. Welche GPU das Modell nutzt, stellst du in der KI-Anwendung ein.
+
+Der Desktop wechselt die Grafikkarte bei der nächsten Anmeldung. GPU Switcher wählt auch den passenden Audioausgang automatisch aus. Nach einem Neustart nutzt Plasma wieder die mit `setup` eingerichtete Standardgrafikkarte, sofern sie verfügbar ist.
 
 [Teststand](#teststand) · [Installation](#installation) · [Status prüfen](#status-prüfen) · [Standardgrafikkarte einrichten](#standardgrafikkarte-einrichten) · [Geführter Wechsel](#geführter-wechsel) · [GPU wechseln](#gpu-wechseln) · [Treiber laden](#treiber-laden) · [Wiederherstellung](#wiederherstellung)
 
