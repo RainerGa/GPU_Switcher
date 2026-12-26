@@ -8,6 +8,12 @@
 
 GPU Switcher selects the graphics card for your next **KDE Plasma 6 session on Wayland**. You can switch between two cards and return to your default GPU automatically after a reboot.
 
+## Why GPU Switcher exists
+
+I wanted to keep my most powerful GPU available exclusively for AI workloads whenever I run a large language model locally. The desktop normally shares that GPU's video memory. Moving Plasma to a second card leaves more room for model weights and the context cache while I keep using the desktop.
+
+To use the faster GPU exclusively for AI, select it in your AI application and check that no other processes are using it. GPU Switcher controls the desktop GPU only.
+
 **Example:** You set the RTX 4060 as your default, switch to a GTX 650 Ti and sign in again. Subsequent logins during the same boot keep the GTX. After a reboot, Plasma selects the RTX again if available.
 
 ## Requirements
